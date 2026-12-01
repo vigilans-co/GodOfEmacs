@@ -1,3 +1,5 @@
+![God Emperor of Emacs](data/GodEmperorOfEmacs.png)
+
 # GodOfEmacs
 
 God of Emacs is a Kotlin plugin that brings a focused subset of Emacs editing commands, numeric
