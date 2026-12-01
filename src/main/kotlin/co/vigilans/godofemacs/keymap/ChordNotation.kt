@@ -24,6 +24,32 @@ object ChordNotation {
         "insert" to KeyEvent.VK_INSERT,
     )
 
+    private val prefixTokens = setOf("C-x")
+
+    fun parseSequence(notation: String): List<KeyChord> {
+        val chords = notation.trim().split(Regex("\\s+")).map(::parse)
+        require(chords.dropLast(1).all { format(it) in prefixTokens }) { "Only C-x may prefix a key sequence: $notation" }
+        return chords
+    }
+
+    fun formatSequence(chords: List<KeyChord>): String = chords.joinToString(" ", transform = ::format)
+
+    /** Splits a space-separated binding list, keeping prefix keys such as `C-x` with the key that follows them. */
+    fun parseBindings(encoded: String): List<String> {
+        val result = ArrayList<String>()
+        var pending = ""
+        encoded.split(Regex("\\s+")).filter(String::isNotBlank).forEach { token ->
+            val sequence = if (pending.isEmpty()) token else "$pending $token"
+            if (token in prefixTokens) pending = sequence
+            else {
+                result += sequence
+                pending = ""
+            }
+        }
+        require(pending.isEmpty()) { "Incomplete key sequence: $pending" }
+        return result
+    }
+
     fun parse(notation: String): KeyChord {
         require(notation.isNotBlank()) { "Chord cannot be blank" }
         var rest = notation

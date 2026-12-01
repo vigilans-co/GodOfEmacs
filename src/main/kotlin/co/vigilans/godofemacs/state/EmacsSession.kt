@@ -3,6 +3,7 @@ package co.vigilans.godofemacs.state
 import co.vigilans.godofemacs.input.KeyProcessor
 import co.vigilans.godofemacs.command.CommandRegistry
 import co.vigilans.godofemacs.command.CommandRunner
+import co.vigilans.godofemacs.keymap.ChordNotation
 import co.vigilans.godofemacs.macro.MacroPlayer
 import co.vigilans.godofemacs.macro.MacroRecorder
 import co.vigilans.godofemacs.macro.MacroStep
@@ -49,11 +50,13 @@ class EmacsSession {
     }
 
     private fun updateEcho() {
+        val keysText = if (prefix.keys.isEmpty()) "" else "${ChordNotation.formatSequence(prefix.keys)}-"
         val prefixText = when {
             prefix.arg != null && prefix.metaPending -> "Arg: ${prefix.arg} ESC-"
+            prefix.arg != null && keysText.isNotEmpty() -> "Arg: ${prefix.arg} $keysText"
             prefix.arg != null -> "Arg: ${prefix.arg}"
             prefix.metaPending -> "ESC-"
-            else -> ""
+            else -> keysText
         }
         val recording = if (recorder.isRecording) "Defining kbd macro…" else ""
         service<EchoArea>().show(listOf(recording, prefixText).filter(String::isNotEmpty).joinToString("  "))

@@ -30,7 +30,7 @@ class EmacsConfigurable : Configurable {
     override fun createComponent(): JComponent {
         val state = EmacsSettings.getInstance().state
         enabled = JCheckBox("Enable Emacs key handling in editors")
-        extended = JCheckBox("Enable basic Emacs cursor keys (C-f, C-b, C-n, C-p, C-a, C-d, M-<, M->)")
+        extended = JCheckBox("Enable basic Emacs cursor keys (C-f, C-b, C-n, C-p, C-a, C-e, C-d, M-<, M->)")
         metaKey = MetaKey(state.metaKeyCode, state.metaKeyLocation)
         metaName = JLabel(MetaKeyValidator.displayName(metaKey))
         val change = JButton("Change…").apply {
@@ -109,7 +109,7 @@ class EmacsConfigurable : Configurable {
         if (!::tableModel.isInitialized) return
         tableModel.rowCount = 0
         (DefaultBindings.TIER1 + DefaultBindings.TIER2).forEach { (command, defaults) ->
-            val keys = bindingOverrides[command]?.let { if (it.isBlank()) "(unbound)" else it } ?: defaults.joinToString(" ")
+            val keys = bindingOverrides[command]?.let { if (it.isBlank()) "(unbound)" else it } ?: defaults.joinToString(", ")
             tableModel.addRow(arrayOf(command, keys))
         }
     }

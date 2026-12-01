@@ -47,6 +47,42 @@ class EmacsCommandPlatformTest : BasePlatformTestCase() {
         processor.resetAll()
     }
 
-    private fun key(editor: com.intellij.openapi.editor.Editor, code: Int, char: Char) =
-        KeyEvent(editor.contentComponent, KeyEvent.KEY_PRESSED, 0L, 0, code, char)
+    fun testCtrlXSequencesRecordAndCallMacro() {
+        myFixture.configureByText("cx.txt", "<caret>")
+        val editor = myFixture.editor
+        val session = EmacsSession.getInstance()
+        val processor = session.processor
+        processor.resetAll()
+        val ctrlX = key(editor, KeyEvent.VK_X, KeyEvent.CHAR_UNDEFINED, KeyEvent.CTRL_DOWN_MASK)
+
+        assertTrue(processor.process(ctrlX, editor))
+        assertTrue(processor.process(key(editor, KeyEvent.VK_9, '(', KeyEvent.SHIFT_DOWN_MASK), editor))
+        assertTrue(session.recorder.isRecording)
+        assertTrue(processor.process(ctrlX, editor))
+        assertTrue(processor.process(key(editor, KeyEvent.VK_0, ')', KeyEvent.SHIFT_DOWN_MASK), editor))
+        assertFalse(session.recorder.isRecording)
+
+        session.lastMacro = listOf(co.vigilans.godofemacs.macro.MacroStep.Insert("xy"))
+        listOf(
+            key(editor, KeyEvent.VK_ESCAPE, KeyEvent.CHAR_UNDEFINED),
+            key(editor, KeyEvent.VK_2, '2'),
+            ctrlX,
+            key(editor, KeyEvent.VK_E, 'e'),
+        ).forEach { assertTrue(processor.process(it, editor)) }
+        myFixture.checkResult("xyxy")
+
+        assertTrue(processor.process(ctrlX, editor))
+        assertTrue(processor.process(key(editor, KeyEvent.VK_Z, 'z'), editor))
+        assertTrue(session.prefix.isIdle)
+        myFixture.checkResult("xyxy")
+
+        assertTrue(processor.process(ctrlX, editor))
+        assertTrue(processor.process(key(editor, KeyEvent.VK_G, KeyEvent.CHAR_UNDEFINED, KeyEvent.CTRL_DOWN_MASK), editor))
+        assertTrue(session.prefix.isIdle)
+        session.lastMacro = null
+        processor.resetAll()
+    }
+
+    private fun key(editor: com.intellij.openapi.editor.Editor, code: Int, char: Char, modifiers: Int = 0) =
+        KeyEvent(editor.contentComponent, KeyEvent.KEY_PRESSED, 0L, modifiers, code, char)
 }

@@ -1,6 +1,7 @@
 package co.vigilans.godofemacs.input
 
 import co.vigilans.godofemacs.command.CommandContext
+import co.vigilans.godofemacs.keymap.ChordNotation
 import co.vigilans.godofemacs.keymap.EmacsKeymap
 import co.vigilans.godofemacs.settings.EmacsSettings
 import co.vigilans.godofemacs.state.EmacsSession
@@ -56,7 +57,7 @@ internal class KeyProcessor(private val session: EmacsSession) {
 
         session.echo.clearTransient()
         val prefix = session.prefix
-        if (!meta.isModifier && meta.matches(event)) {
+        if (!meta.isModifier && meta.matches(event) && prefix.keys.isEmpty()) {
             if (prefix.metaPending) {
                 session.resetPrefix()
                 return false
@@ -67,16 +68,23 @@ internal class KeyProcessor(private val session: EmacsSession) {
         }
 
         val metaActive = prefix.metaPending || metaHeld
-        if (metaActive || prefix.arg != null) {
+        if ((metaActive || prefix.arg != null) && prefix.keys.isEmpty()) {
             KeyTranslator.digitOf(event, metaHeld, meta)?.let { digit ->
                 session.prefix = PrefixState(arg = minOf((prefix.arg ?: 0) * 10 + digit, MAX_PREFIX_ARG))
                 return true
             }
         }
 
+        val keymap = keymap(settings)
+        val candidates = KeyTranslator.candidates(event, metaActive, meta)
+        candidates.firstOrNull { keymap.isPrefix(prefix.keys + it) }?.let { chord ->
+            session.prefix = PrefixState(arg = prefix.arg, keys = prefix.keys + chord)
+            return true
+        }
+
         val context = CommandContext(editor, prefix, session)
-        val command = KeyTranslator.candidates(event, metaActive, meta)
-            .firstNotNullOfOrNull { keymap(settings).lookup(it) }
+        val command = (candidates.firstNotNullOfOrNull { keymap.lookup(prefix.keys + it) }
+            ?: candidates.firstNotNullOfOrNull { keymap.lookup(it) }?.takeIf { prefix.keys.isNotEmpty() && it.id == "keyboard-quit" })
             ?.takeIf { it.isApplicable(context) }
 
         session.resetPrefix()
@@ -85,6 +93,11 @@ internal class KeyProcessor(private val session: EmacsSession) {
             return true
         }
         return when {
+            prefix.keys.isNotEmpty() -> {
+                val key = if (KeyTranslator.isPlainPrintable(event, meta)) event.keyChar.toString() else describe(event, meta)
+                session.echo.transient("${ChordNotation.formatSequence(prefix.keys)} $key is undefined")
+                true
+            }
             prefix.metaPending -> {
                 session.echo.transient("${describe(event, meta)} is undefined")
                 true

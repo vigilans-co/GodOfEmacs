@@ -50,9 +50,9 @@ disagree, **the spec wins** — and the disagreement is a bug in this document.
 | R3 | Settings UI lets the user *press a key* to choose META; reset to default | §10.3 |
 | R4 | Default bindings: `C-s`, `C-SPC`, `M-w`, `C-w`, `M-f`, `M-b`, `M-d`, `C-k`, `C-_`, `M-c`, `M-l`, `M-u`, `M-%` | §6.2, §7.4 |
 | R5 | Query-replace defaults to the word under the cursor; user enters the replacement | §8.3 |
-| R6 | Macro: `C-(` starts, `C-)` ends, `C-e` executes; one macro, in memory only, new overwrites old | §9 |
+| R6 | Macro: `C-x (` starts, `C-x )` ends, `C-x e` executes; one macro, in memory only, new overwrites old | §9 |
 | R7 | Command repeat: `META-<number> <command>` (e.g. `ESC 1 0 ESC f` → forward 10 words) | §5.5, §7.2 |
-| R8 | `META-<number> C-e` executes the macro that many times | §9.4 |
+| R8 | `META-<number> C-x e` executes the macro that many times | §9.4 |
 
 ### 1.2 Notation
 
@@ -65,13 +65,12 @@ The spec's "control-shift-_" is `C-_` (on a US layout `_` already requires Shift
 
 | Key | GNU Emacs | This plugin (per spec) |
 |-----|-----------|------------------------|
-| `C-e` | `move-end-of-line` | **execute last macro** (`End` key still moves to end of line) |
-| `C-(` / `C-)` | unbound (Emacs uses `C-x (` / `C-x )`) | start / end macro recording |
+| `C-x` | prefix for many commands | prefix for the macro commands only (`C-x (`, `C-x )`, `C-x e`) |
 | numeric argument | `C-u N`, `M-N`, `C-N` | `M-N` only |
 
 ### 1.4 Non-goals for v1
 
-* Multi-key prefix keymaps (`C-x …`, `C-c …`), `M-x`, minibuffer, buffers/windows, rectangles, registers.
+* General multi-key prefix keymaps (`C-x` beyond the macro keys, `C-c …`), `M-x`, minibuffer, buffers/windows, rectangles, registers.
 * Kill-ring browsing (`M-y`); the "kill ring" is the IDE clipboard (which already keeps history).
 * Negative arguments (`M--`), `C-u`.
 * Named/persisted macros, macro editing.
@@ -595,8 +594,8 @@ Decision table for `KEY_PRESSED` with focus in an eligible editor, evaluated top
 
 Walk-through of the spec example `META-10 META-F` with default settings — keys `ESC 1 0 ESC f`:
 row 6 (`metaPending`), row 7 (`arg=1`), row 7 (`arg=10`), row 6 (`metaPending`, `arg=10`),
-row 9 (`M-f` → `forward-word` with `arg=10`). `ESC 1 0 C-e` ends in row 9 with
-`kmacro-call-macro`, `arg=10`.
+row 9 (`M-f` → `forward-word` with `arg=10`). `ESC 1 0 C-x e` keeps `arg=10` while `C-x` is
+pending (§6.1) and ends with `kmacro-call-macro`, `arg=10`.
 
 Reference implementation:
 
@@ -710,8 +709,9 @@ character is inserted.
 ### 6.1 Structure
 
 ```kotlin
-class EmacsKeymap(private val bindings: Map<KeyChord, EmacsCommand>) {
-    fun lookup(chord: KeyChord): EmacsCommand? = bindings[chord]
+class EmacsKeymap(private val bindings: Map<List<KeyChord>, EmacsCommand>) {
+    fun lookup(keys: List<KeyChord>): EmacsCommand? = bindings[keys]
+    fun isPrefix(keys: List<KeyChord>): Boolean = … // a proper prefix of some bound sequence
     // No reverse lookup: the settings table renders DefaultBindings + pending (unapplied) overrides itself.
 
     companion object {
@@ -721,8 +721,12 @@ class EmacsKeymap(private val bindings: Map<KeyChord, EmacsCommand>) {
 }
 ```
 
-A flat map is sufficient: v1 has no multi-chord sequences. `lookup` is the seam where a prefix
-keymap (`C-x …`) could be added later.
+Bindings are keyed by key sequences. Only `C-x` may start a multi-key sequence
+(`ChordNotation.parseSequence`). When a chord is a prefix, `KeyProcessor` stores it in
+`PrefixState.keys` (echo `C-x-`, keeping a pending numeric argument) and resolves the next key
+against the whole sequence; `C-g` runs `keyboard-quit`, any other unbound key echoes
+`C-x <key> is undefined` and is consumed. Overrides stay space-separated; `ChordNotation.parseBindings`
+keeps `C-x` together with the following token.
 
 ### 6.2 Default bindings
 
@@ -745,9 +749,9 @@ Chord notation is defined in §6.3. Several chords for one command are alternati
 | `downcase-word` | `M-l` | Lower-case next word | §7.3 |
 | `upcase-word` | `M-u` | Upper-case word | §7.3 |
 | `query-replace` | `M-%` `M-S-5` | Query-replace | §8.3 |
-| `kmacro-start-macro` | `C-(` `C-S-9` | Start macro | §9 |
-| `kmacro-end-macro` | `C-)` `C-S-0` | End macro | §9 |
-| `kmacro-call-macro` | `C-e` | Execute macro | §9 |
+| `kmacro-start-macro` | `C-x (` `C-x S-9` | Start macro | §9 |
+| `kmacro-end-macro` | `C-x )` `C-x S-0` | End macro | §9 |
+| `kmacro-call-macro` | `C-x e` | Execute macro | §9 |
 | *(digit argument)* | `M-0` … `M-9` | Command repeat | built into §5.5, not a keymap entry |
 
 **Tier 1 additions — not in the spec, needed to make the above usable (assumption A3)**
@@ -768,7 +772,7 @@ Thin delegations to IDE editor actions; with the mark active they extend the reg
 | `next-line` | `C-n` | `EditorDown` |
 | `previous-line` | `C-p` | `EditorUp` |
 | `move-beginning-of-line` | `C-a` | `EditorLineStart` |
-| `move-end-of-line` | *(unbound — `C-e` is the macro key)* | `EditorLineEnd` |
+| `move-end-of-line` | `C-e` | `EditorLineEnd` |
 | `delete-char` | `C-d` | `EditorDelete` |
 | `beginning-of-buffer` | `M-<` | `EditorTextStart` |
 | `end-of-buffer` | `M->` | `EditorTextEnd` |
@@ -810,9 +814,9 @@ object DefaultBindings {
         "downcase-word"      to listOf("M-l"),
         "upcase-word"        to listOf("M-u"),
         "query-replace"      to listOf("M-%", "M-S-5"),
-        "kmacro-start-macro" to listOf("C-(", "C-S-9"),
-        "kmacro-end-macro"   to listOf("C-)", "C-S-0"),
-        "kmacro-call-macro"  to listOf("C-e"),
+        "kmacro-start-macro" to listOf("C-x (", "C-x S-9"),
+        "kmacro-end-macro"   to listOf("C-x )", "C-x S-0"),
+        "kmacro-call-macro"  to listOf("C-x e"),
         "yank"               to listOf("C-y"),
         "keyboard-quit"      to listOf("C-g"),
     )
@@ -823,8 +827,9 @@ object DefaultBindings {
 ### 6.4 IDE shortcuts shadowed inside main editors (document in the README)
 
 Default Windows/Linux keymap: `Ctrl+S` Save All (the IDE auto-saves), `Ctrl+W` Extend Selection,
-`Ctrl+K` Commit, `Ctrl+E` Recent Files, `Ctrl+Space` Basic Completion, `Ctrl+Y` Delete Line,
-`Ctrl+Shift+9/0` bookmarks; tier 2 adds `Ctrl+F/B/N/P/A/D`. Users reach those actions through
+`Ctrl+K` Commit, `Ctrl+X` Cut (use `C-w`), `Ctrl+Space` Basic Completion, `Ctrl+Y` Delete Line;
+tier 2 adds `Ctrl+F/B/N/P/A/E/D`, with `Ctrl+E` (Recent Files) moving to the end of the line.
+Users reach the shadowed IDE actions through
 menus, *Find Action*, or by rebinding them in *Settings | Keymap*. On macOS the default keymap
 uses Cmd, so almost nothing is shadowed.
 
@@ -1187,9 +1192,9 @@ internally, which would otherwise be recorded twice (once as `Command`, once as 
 
 | Command | Behaviour |
 |---------|-----------|
-| `kmacro-start-macro` (`C-(`) | Already recording → `Failed("Already defining kbd macro")`. Else `recorder.start()`; echo shows `Defining kbd macro…` until recording ends. |
-| `kmacro-end-macro` (`C-)`) | Not recording → `Failed("Not defining kbd macro")`. `val steps = recorder.stop()`; if empty keep the previous macro and echo "Ignore empty macro"; else `session.lastMacro = steps`, echo "Keyboard macro defined". |
-| `kmacro-call-macro` (`C-e`) | `MacroPlayer.play(editor, ctx.count)`. |
+| `kmacro-start-macro` (`C-x (`) | Already recording → `Failed("Already defining kbd macro")`. Else `recorder.start()`; echo shows `Defining kbd macro…` until recording ends. |
+| `kmacro-end-macro` (`C-x )`) | Not recording → `Failed("Not defining kbd macro")`. `val steps = recorder.stop()`; if empty keep the previous macro and echo "Ignore empty macro"; else `session.lastMacro = steps`, echo "Keyboard macro defined". |
+| `kmacro-call-macro` (`C-x e`) | `MacroPlayer.play(editor, ctx.count)`. |
 | `keyboard-quit` (`C-g`) while recording | `recorder.abort()`; the previous macro is kept. |
 
 All three macro commands have `recordable = false`.
@@ -1231,9 +1236,9 @@ internal class MacroPlayer(private val session: EmacsSession, private val runner
 }
 ```
 
-* `META-10 C-e` → `play(editor, 10)` (R8).
+* `META-10 C-x e` → `play(editor, 10)` (R8).
 * A failing step (search not found, disabled IDE action, read-only document) terminates the whole
-  run, as in Emacs. The *no-progress* check stops `M-9999 C-e` once the macro reaches the end of
+  run, as in Emacs. The *no-progress* check stops `M-9999 C-x e` once the macro reaches the end of
   the buffer.
 * Playback is synchronous on the EDT. `MAX_PREFIX_ARG` bounds the worst case.
 * Undo granularity during playback is that of the individual steps (as in Emacs).
@@ -1426,7 +1431,7 @@ All user-visible strings go through `GodOfEmacsBundle` (`DynamicBundle`).
 | plugin unloaded | services disposed → dispatcher removed; `EditorTagger` client properties are harmless leftovers |
 
 Recording is **not** bound to an editor: steps are recorded from any eligible editor and replayed
-in whichever editor has focus when `C-e` is pressed.
+in whichever editor has focus when `C-x e` is pressed.
 
 ### 12.4 Error handling
 
@@ -1443,7 +1448,8 @@ in whichever editor has focus when `C-e` is pressed.
 
 * `WordScanner`, `CaseConverter`, `TextSearch`, `KillLine.range` — tables of input/caret/expected,
   including empty text, caret at 0 / end, punctuation runs, non-ASCII letters.
-* `ChordNotation` — parse/format round trip for every default chord; rejection of malformed input.
+* `ChordNotation` — parse/format round trip for every default key sequence; `C-x` grouping in
+  overrides; rejection of malformed input and of non-`C-x` prefixes.
 * `KeyTranslator` — synthetic `KeyEvent(JPanel(), id, when, modifiersEx, keyCode, keyChar)`:
   `Ctrl+K`, `Ctrl+Shift+9` with and without `keyChar '('`, Option+F (`ƒ`), Shift+F, AltGr chars.
 * `MetaKeyValidator`.
@@ -1465,8 +1471,8 @@ in whichever editor has focus when `C-e` is pressed.
 
 **Manual matrix (cannot be automated)** — Windows, Linux, macOS × {`Escape`, Left Option/Alt as
 META}: every tier-1 binding; `ESC ESC`; Escape with a completion popup open; Option dead keys
-(`M-u`, `M-n`, `M-e` on macOS); a non-US layout (German or French) for `C-(`, `C-)`, `C-_`, `M-%`;
-macro of *typing + Enter + `M-f`* replayed with `ESC 5 C-e`; settings capture dialog capturing
+(`M-u`, `M-n`, `M-e` on macOS); a non-US layout (German or French) for `C-x (`, `C-x )`, `C-_`, `M-%`;
+macro of *typing + Enter + `M-f`* replayed with `ESC 5 C-x e`; settings capture dialog capturing
 `Escape`.
 
 Run `./gradlew test verifyPlugin` before declaring a milestone done.
@@ -1540,7 +1546,7 @@ Not checked against sources for this document — confirm by compiling/testing:
 * [ ] Never call `selectionModel.removeSelection()` in motion commands expecting to "clean up" — with the mark active it is a no-op by design; without it, leave IDE selections alone.
 * [ ] `undo` runs outside commands/write actions.
 * [ ] IDE actions invoked by plugin commands are wrapped in `withListenerSuppressed` (no double recording).
-* [ ] `C-e` while recording, `C-(` while recording, `C-)` while not recording → error message, no state change.
+* [ ] `C-x e` while recording, `C-x (` while recording, `C-x )` while not recording → error message, no state change.
 * [ ] Modal sessions always remove their highlighter and prompt (`finish()` idempotent; also on editor release).
 * [ ] Numeric argument capped at `MAX_PREFIX_ARG`; macro replay stops on failure or no progress.
 * [ ] No static mutable state; plugin loads and unloads without restart.
@@ -1555,7 +1561,7 @@ These go beyond the letter of the spec. Each is isolated so it can be reversed c
 | # | Assumption | Where to change |
 |---|------------|-----------------|
 | A1 | Plugin id / base package `co.vigilans.godofemacs`, vendor "Vigilans" | `plugin.xml`, `gradle.properties`, package names |
-| A2 | "All the main keymaps" is read as: also provide basic cursor keys (`C-f`, `C-b`, `C-n`, `C-p`, `C-a`, `C-d`, `M-<`, `M->`, `M-DEL`), **on by default**, switchable off. `C-e` stays the macro key, so `move-end-of-line` has no default binding | `extendedBindings` default, `DefaultBindings.TIER2` |
+| A2 | "All the main keymaps" is read as: also provide basic cursor keys (`C-f`, `C-b`, `C-n`, `C-p`, `C-a`, `C-e`, `C-d`, `M-<`, `M->`, `M-DEL`), **on by default**, switchable off. `C-e` moves to end of line; `C-x e` executes the last macro | `extendedBindings` default, `DefaultBindings.TIER2` |
 | A3 | `C-y` (yank) and a conditional `C-g` (quit) are added although the spec does not list them | `DefaultBindings.TIER1` |
 | A4 | Baseline IntelliJ Platform 2026.2 / JDK 25 | Gradle files (§2.1) |
 | A5 | Words for motion/kill/case are runs of letters and digits; the query-replace default uses the whole identifier under the caret | `WordScanner` |

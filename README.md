@@ -62,18 +62,25 @@ held modifiers.
 | Undo | `Ctrl+Shift+-` (also `Ctrl+_`) |
 | Capitalize / lowercase / uppercase word | `META+C` / `META+L` / `META+U` |
 | Query-replace | `META+Shift+%` |
-| Start/end macro recording | `Ctrl+(` / `Ctrl+)` |
-| Execute last macro | `Ctrl+E` |
+| Start/end macro recording | `Ctrl+X (` / `Ctrl+X )` |
+| Move to beginning/end of line (extended bindings) | `Ctrl+A` / `Ctrl+E` |
+| Execute last macro | `Ctrl+X E` |
 
 Numeric repeats are entered as `META`, the digits, then the command. For example, `Escape`, `1`,
-`0`, `Escape`, `F` moves forward ten words. `META-10 Ctrl+E` executes the most recently recorded
+`0`, `Escape`, `F` moves forward ten words. `META-10 Ctrl+X E` executes the most recently recorded
 macro ten times. Only one macro is kept, in memory, and it is replaced by the next non-empty
 recording.
 
+`Ctrl+X` is a prefix key: press and release `Ctrl+X`, then press the next key (`(`, `)`, or `E`).
+The status bar shows `C-x-` while the plugin waits; `Ctrl+G` cancels, and any other key reports
+that the sequence is undefined.
+
 The plugin intercepts its own bindings in main file editors; unbound keys continue to the IDE. Some
 defaults intentionally shadow IDE shortcuts in Windows/Linux keymaps while editing: `Ctrl+S` (Save
-All), `Ctrl+W` (Extend Selection), `Ctrl+K` (Commit), `Ctrl+E` (Recent Files), and `Ctrl+Space`
-(Basic Completion). The extended bindings also use `Ctrl+F/B/N/P/A/D`. Use the IDE menus or Find
+All), `Ctrl+W` (Extend Selection), `Ctrl+K` (Commit), `Ctrl+X` (Cut), and `Ctrl+Space` (Basic
+Completion); use `Ctrl+W` to cut the region. The
+extended bindings also use `Ctrl+F/B/N/P/A/E/D`; `Ctrl+E` moves to the end of the line when those
+bindings are enabled. Use the IDE menus or Find
 Action for those IDE commands, or disable God of Emacs in its settings. Dialogs, consoles, and diff
 viewers are not handled by the plugin.
 

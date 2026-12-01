@@ -31,6 +31,7 @@ class CommandRegistry(session: EmacsSession) {
         DelegatingCommand("next-line", "EditorDown"),
         DelegatingCommand("previous-line", "EditorUp"),
         DelegatingCommand("move-beginning-of-line", "EditorLineStart"),
+        DelegatingCommand("move-end-of-line", "EditorLineEnd"),
         DelegatingCommand("delete-char", "EditorDelete"),
         DelegatingCommand("beginning-of-buffer", "EditorTextStart"),
         DelegatingCommand("end-of-buffer", "EditorTextEnd"),
