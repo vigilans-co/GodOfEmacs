@@ -108,28 +108,23 @@ and copy its Gradle files verbatim rather than typing them from memory; then red
 
 ```kotlin
 // settings.gradle.kts
-import org.jetbrains.intellij.platform.gradle.extensions.intellijPlatform
-
 rootProject.name = "GodOfEmacs"
 
 pluginManagement {
     plugins {
         id("org.jetbrains.kotlin.jvm") version "2.4.21"
+        id("org.jetbrains.intellij.platform") version "2.20.1"
     }
 }
 
 plugins {
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
-    id("org.jetbrains.intellij.platform.settings") version "2.20.1"
-}
-
-dependencyResolutionManagement {
-    repositories {
-        mavenCentral()
-        intellijPlatform { defaultRepositories() }
-    }
 }
 ```
+
+Repositories are declared in `build.gradle.kts`, not in `dependencyResolutionManagement`:
+the settings-level `repositories {}` is still `@Incubating` in Gradle 9.9, while the
+project-level block is stable.
 
 ```kotlin
 // build.gradle.kts
@@ -138,6 +133,11 @@ import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 plugins {
     id("org.jetbrains.kotlin.jvm")
     id("org.jetbrains.intellij.platform")
+}
+
+repositories {
+    mavenCentral()
+    intellijPlatform { defaultRepositories() }
 }
 
 kotlin { jvmToolchain(25) }
@@ -474,9 +474,9 @@ internal object KeyTranslator {
     /** Ordered candidates to look up; first hit wins. Empty list = "not ours". */
     fun candidates(e: KeyEvent, metaActive: Boolean, meta: MetaKey): List<KeyChord> {
         val mods = e.modifiersEx and meta.modifierMask.inv()          // remove the bit of a modifier-kind META
-        val altGr = mods and InputEvent.ALT_GRAPH_DOWN_MASK != 0      // AltGr = text input, not a command modifier
-        if (!altGr && mods and (InputEvent.ALT_DOWN_MASK or InputEvent.META_DOWN_MASK) != 0) return emptyList()
-        val ctrl = !altGr && mods and InputEvent.CTRL_DOWN_MASK != 0
+        // AltGr = text input, never a chord; unbound Alt/Cmd chords belong to the IDE.
+        if (mods and (InputEvent.ALT_GRAPH_DOWN_MASK or InputEvent.ALT_DOWN_MASK or InputEvent.META_DOWN_MASK) != 0) return emptyList()
+        val ctrl = mods and InputEvent.CTRL_DOWN_MASK != 0
         val shift = mods and InputEvent.SHIFT_DOWN_MASK != 0
 
         val out = ArrayList<KeyChord>(3)
@@ -712,7 +712,7 @@ character is inserted.
 ```kotlin
 class EmacsKeymap(private val bindings: Map<KeyChord, EmacsCommand>) {
     fun lookup(chord: KeyChord): EmacsCommand? = bindings[chord]
-    fun chordsOf(commandId: String): List<KeyChord> = …      // for the settings table
+    // No reverse lookup: the settings table renders DefaultBindings + pending (unapplied) overrides itself.
 
     companion object {
         /** Defaults (tier 1, plus tier 2 if enabled) with per-command overrides applied. Cache by settings.modificationCount. */
@@ -1399,8 +1399,10 @@ All user-visible strings go through `GodOfEmacsBundle` (`DynamicBundle`).
 * **[verified]** `NonLockedEventDispatcher.dispatch` is invoked **without** the write-intent lock.
   Therefore: the cheap checks (enabled, focus tag, fast path) touch only AWT state and plain
   fields; everything that reads or modifies editor/document state runs inside
-  `WriteIntentReadAction.compute { … }` (one wrapper in `KeyProcessor.onPressed`). The class is
-  `@ApiStatus.Experimental`; keep its use in that single place.
+  `WriteIntentReadAction.compute { … }` (one wrapper in `KeyProcessor.onPressed`). On 2026.2,
+  this is the available editor-access wrapper for a non-locked dispatcher; alternatives either
+  acquire locks in a deprecated/discouraged way or are also experimental. Suppress its
+  `UnstableApiUsage` warning narrowly on `onPressed`, and keep the call in that single place.
 * Document changes: always `WriteCommandAction.runWriteCommandAction(project, name, groupId, runnable)`.
 * Commands may open modal dialogs (query-replace). The dispatcher is then re-entered from the
   nested event loop, which is why the prefix state is reset *before* a command executes and why

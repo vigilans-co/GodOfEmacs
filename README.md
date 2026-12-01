@@ -1,2 +1,102 @@
 # GodOfEmacs
-Emacs plugin for JetBrains IDE's
+
+God of Emacs is a Kotlin plugin that brings a focused subset of Emacs editing commands, numeric
+arguments, incremental search, query-replace, and keyboard macros to JetBrains IDE editors.
+
+## Requirements
+
+- IntelliJ IDEA 2026.2 or another compatible IntelliJ Platform IDE (build 262 or newer).
+- JDK 25 for building the plugin. The Gradle wrapper downloads the required Gradle version; no
+  system Gradle installation is needed.
+
+## Build and test
+
+From the project root, run:
+
+```bash
+./gradlew test verifyPlugin buildPlugin
+```
+
+The plugin ZIP is created in `build/distributions/`, for example
+`build/distributions/GodOfEmacs-0.1.0.zip`. `test` runs the unit and IntelliJ platform tests,
+`verifyPlugin` checks compatibility and plugin structure, and `buildPlugin` packages the installable
+plugin.
+
+To launch a disposable IDE sandbox with the plugin loaded, run:
+
+```bash
+./gradlew runIde
+```
+
+Use this sandbox to test key handling without changing the plugins installed in your normal IDE.
+The sandbox is configured independently by Gradle and can be discarded after testing.
+
+## Install into an IntelliJ IDE for testing
+
+1. Build the ZIP with `./gradlew buildPlugin`.
+2. In the target IDE, open **Settings/Preferences | Plugins**.
+3. Open the gear menu and choose **Install Plugin from Disk…**.
+4. Select the ZIP from `build/distributions/` (do not unzip it), then restart the IDE when prompted.
+5. Open **Settings/Preferences | Editor | God of Emacs** to enable or disable handling, change or
+   reset META, and enable/disable the extended cursor bindings.
+
+To remove the test build, use **Settings/Preferences | Plugins**, uninstall **God of Emacs**, and
+restart the IDE. Installing a newer ZIP over the same plugin replaces the previous installed build.
+
+## Default commands
+
+`Escape` is META by default: press and release `Escape`, then press the command key. In the plugin
+settings, **Change…** captures a user-selected META key; **Reset to Default (Escape)** restores the
+default. Ordinary keys used as META work as prefixes; Alt/Option, Command, and AltGr can act as
+held modifiers.
+
+| Command | Default binding |
+| --- | --- |
+| Incremental search | `Ctrl+S` |
+| Set mark | `Ctrl+Space` |
+| Copy region | `META+W` |
+| Cut region | `Ctrl+W` |
+| Forward/backward word | `META+F` / `META+B` |
+| Delete next word | `META+D` |
+| Kill line | `Ctrl+K` |
+| Undo | `Ctrl+Shift+-` (also `Ctrl+_`) |
+| Capitalize / lowercase / uppercase word | `META+C` / `META+L` / `META+U` |
+| Query-replace | `META+Shift+%` |
+| Start/end macro recording | `Ctrl+(` / `Ctrl+)` |
+| Execute last macro | `Ctrl+E` |
+
+Numeric repeats are entered as `META`, the digits, then the command. For example, `Escape`, `1`,
+`0`, `Escape`, `F` moves forward ten words. `META-10 Ctrl+E` executes the most recently recorded
+macro ten times. Only one macro is kept, in memory, and it is replaced by the next non-empty
+recording.
+
+The plugin intercepts its own bindings in main file editors; unbound keys continue to the IDE. Some
+defaults intentionally shadow IDE shortcuts in Windows/Linux keymaps while editing: `Ctrl+S` (Save
+All), `Ctrl+W` (Extend Selection), `Ctrl+K` (Commit), `Ctrl+E` (Recent Files), and `Ctrl+Space`
+(Basic Completion). The extended bindings also use `Ctrl+F/B/N/P/A/D`. Use the IDE menus or Find
+Action for those IDE commands, or disable God of Emacs in its settings. Dialogs, consoles, and diff
+viewers are not handled by the plugin.
+
+## Release
+
+Before publishing, run the verification and packaging tasks:
+
+```bash
+./gradlew test verifyPlugin buildPlugin
+```
+
+For a signed Marketplace release, provide signing secrets and a Marketplace publishing token as
+environment variables, then run:
+
+```bash
+export CERTIFICATE_CHAIN='…full certificate-chain PEM content…'
+export PRIVATE_KEY='…private-key PEM content…'
+export PRIVATE_KEY_PASSWORD='…'
+export PUBLISH_TOKEN='…'
+./gradlew signPlugin publishPlugin
+```
+
+The Gradle configuration reads these values directly from the environment. Keep them in a secure
+CI secret store or local secret manager; never commit them to the repository. `publishPlugin`
+uploads the signed plugin to JetBrains Marketplace using the configured token. For a manual release,
+publish the ZIP from `build/distributions/` through the Marketplace website instead.
