@@ -30,6 +30,15 @@ class KeyTranslatorTest {
         assertTrue(KeyTranslator.candidates(optionF, true, altOption).contains(KeyChord(Key.Code(KeyEvent.VK_F), meta = true)))
     }
 
+    @Test
+    fun otherSideAltRemainsAnIdeModifier() {
+        val rightAltMeta = MetaKey(KeyEvent.VK_ALT, KeyEvent.KEY_LOCATION_RIGHT)
+        val leftAltEnter = event(KeyEvent.VK_ENTER, '\n', InputEvent.ALT_DOWN_MASK, KeyEvent.KEY_LOCATION_LEFT)
+        assertTrue(KeyTranslator.candidates(leftAltEnter, false, rightAltMeta).isEmpty())
+        assertTrue(KeyTranslator.candidates(leftAltEnter, true, rightAltMeta).contains(KeyChord(Key.Code(KeyEvent.VK_ENTER), meta = true)))
+        assertEquals(null, KeyTranslator.digitOf(event(KeyEvent.VK_1, '1', InputEvent.ALT_DOWN_MASK), false, rightAltMeta))
+    }
+
     private fun event(keyCode: Int, keyChar: Char, modifiers: Int, location: Int = KeyEvent.KEY_LOCATION_STANDARD) =
         KeyEvent(Canvas(), KeyEvent.KEY_PRESSED, 0L, modifiers, keyCode, keyChar, location)
 }

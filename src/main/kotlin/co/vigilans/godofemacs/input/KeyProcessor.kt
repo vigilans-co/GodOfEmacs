@@ -87,7 +87,9 @@ internal class KeyProcessor(private val session: EmacsSession) {
         val command = (candidates.firstNotNullOfOrNull { keymap.lookup(prefix.keys + it) }
             ?: candidates.firstNotNullOfOrNull { keymap.lookup(it) }?.takeIf { prefix.keys.isNotEmpty() && it.id == "keyboard-quit" })
             ?.takeIf { it.isApplicable(context) }
-        val fallbackActions = if (command == null) {
+        val fallbackIsPending = prefix.keys.isNotEmpty() || prefix.metaPending || prefix.arg != null
+        val fallbackAllowed = fallbackIsPending || (metaHeld && !FallbackKeymap.activeKeymapBinds(event))
+        val fallbackActions = if (command == null && fallbackAllowed) {
             FallbackKeymap.actionIds(settings.fallbackKeymap, prefix.keys, prefix.metaPending, metaHeld, event, candidates)
         } else emptyList()
 

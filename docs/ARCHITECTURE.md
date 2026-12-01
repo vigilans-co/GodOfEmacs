@@ -307,7 +307,7 @@ plus a plugin-owned keymap and command table.
 *Cost, accepted:* bindings are not visible under *Settings | Keymap* (the plugin has its own
 table), and inside main editors the plugin's bindings shadow IDE shortcuts on the same keys.
 Mitigations: strict editor scoping (§5.2), a global enable switch, the `GodOfEmacs.Toggle`
-action, and "unbound keys always fall through to the IDE".
+action, and pass-through for idle unbound keys and native shortcuts on a held META modifier.
 
 ### D2 — The mark is the platform's *sticky selection*
 
@@ -547,7 +547,7 @@ data class MetaKey(val keyCode: Int, val location: Int) {
 | Kind | Examples | How `M-f` is typed | Unbound `M-<key>` |
 |------|----------|--------------------|-------------------|
 | **Prefix** (default) | `Escape`, `F13`, `Insert`, `Pause` | tap META, then `f` (holding META also works) | swallowed, "M-z is undefined" |
-| **Modifier** | Left Option, Right Alt, Cmd | hold META, press `f` | **passed through** so IDE shortcuts on that modifier (Alt+Enter, Cmd+C…) keep working |
+| **Modifier** | Left Option, Right Alt, Cmd | hold META, press `f` | native IDE shortcuts are passed through; otherwise the selected fallback map may handle it |
 
 For modifier-kind keys the *location* (left/right) is always stored, so macOS users can make Left
 Option = META and keep Right Option for special characters. Because `modifiersEx` cannot tell
@@ -590,10 +590,10 @@ Decision table for `KEY_PRESSED` with focus in an eligible editor, evaluated top
 | 7 | digit, and (`metaPending` or `metaHeld` or `arg != null`) | `arg = min((arg ?: 0) * 10 + d, MAX)`, `metaPending = false` | yes |
 | 8 | idle, META not held, plain printable key | **fast path** — ordinary typing | no |
 | 9 | chord resolves to a plugin command whose `isApplicable(ctx)` is true | reset prefix **first**, then run with `arg` | yes |
-| 10 | no plugin command; configured fallback keymap has a matching action | reset prefix; run the first available IDE action `arg` times and record it as one macro step | yes |
+| 10 | no plugin command; a prefix/argument is pending, or META is held and the active IDE keymap does not bind this real stroke; configured fallback has a match | reset prefix; run the first available IDE action `arg` times and record it as one macro step | yes |
 | 11 | no fallback action; an unbound prefix is pending | reset; echo "`M-x` is undefined" or "`C-x <key>` is undefined" | yes |
 | 12 | unbound, `arg != null`, plain printable key | reset; self-insert the character `arg` times | yes |
-| 13 | unbound otherwise | reset prefix (echo "argument discarded" if there was one) | no |
+| 13 | unbound otherwise, including an idle key or a native shortcut bound in the active IDE keymap | reset prefix (echo "argument discarded" if there was one) | no |
 
 Walk-through of the spec example `META-10 META-F` with default settings — keys `ESC 1 0 ESC f`:
 row 6 (`metaPending`), row 7 (`arg=1`), row 7 (`arg=10`), row 6 (`metaPending`, `arg=10`),
@@ -664,7 +664,9 @@ internal class KeyProcessor(
         val command = candidates
             .firstNotNullOfOrNull { keymap().lookup(it) }
             ?.takeIf { it.isApplicable(ctx) }
-        val fallbackActions = if (command == null) {
+        val fallbackIsPending = prefix.keys.isNotEmpty() || prefix.metaPending || prefix.arg != null
+        val fallbackAllowed = fallbackIsPending || (metaHeld && !FallbackKeymap.activeKeymapBinds(e))
+        val fallbackActions = if (command == null && fallbackAllowed) {
             FallbackKeymap.actionIds(settings().fallbackKeymap, prefix.keys, prefix.metaPending, metaHeld, e, candidates)
         } else emptyList()
 
@@ -851,8 +853,12 @@ object DefaultBindings {
 settings selector. `FallbackKeymap` asks `KeymapManager` for the named **Emacs** map or current IDE
 map and resolves candidate `KeyboardShortcut`s through `Keymap.getActionIdList`. The resolver
 tries plugin-prefix + current key, `Escape` + current key and the equivalent Alt shortcut for META,
-or the current one-stroke shortcut after a numeric argument. Plugin commands always win; matches
-whose action ids belong to GodOfEmacs are filtered out to avoid recursing into its own actions.
+or the current one-stroke shortcut after a numeric argument. It is consulted only for pending plugin
+prefixes/arguments, or for a held modifier META when the active IDE keymap does not bind the actual
+stroke. This preserves idle input and active IDE shortcuts such as `Alt+Enter`; a modifier META
+shortcut already assigned by the IDE is always passed through. Plugin commands always win; matches
+whose action ids belong to GodOfEmacs or `SetShortcutAction` are filtered out to avoid recursing
+into plugin actions or invoking shortcut-assignment UI instead of the intended IDE action.
 
 The first executable IDE action is run with `ActionManager` through `IdeActionInvoker`; a numeric
 argument repeats it, and macro recording stores one `MacroStep.IdeAction(actionId, count)`. The IDE

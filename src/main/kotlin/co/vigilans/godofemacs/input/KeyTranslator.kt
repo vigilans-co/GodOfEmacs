@@ -5,7 +5,7 @@ import java.awt.event.KeyEvent
 
 internal object KeyTranslator {
     fun candidates(event: KeyEvent, metaActive: Boolean, meta: MetaKey): List<KeyChord> {
-        val modifiers = event.modifiersEx and meta.modifierMask.inv()
+        val modifiers = if (metaActive) event.modifiersEx and meta.modifierMask.inv() else event.modifiersEx
         if (modifiers and (InputEvent.ALT_GRAPH_DOWN_MASK or InputEvent.ALT_DOWN_MASK or InputEvent.META_DOWN_MASK) != 0) return emptyList()
         val ctrl = modifiers and InputEvent.CTRL_DOWN_MASK != 0
         val shift = modifiers and InputEvent.SHIFT_DOWN_MASK != 0
@@ -31,7 +31,7 @@ internal object KeyTranslator {
     }
 
     fun digitOf(event: KeyEvent, metaHeld: Boolean, meta: MetaKey): Int? {
-        val modifiers = event.modifiersEx and meta.modifierMask.inv()
+        val modifiers = if (metaHeld) event.modifiersEx and meta.modifierMask.inv() else event.modifiersEx
         if (modifiers and InputEvent.ALT_GRAPH_DOWN_MASK != 0) return null
         if (modifiers and (InputEvent.CTRL_DOWN_MASK or InputEvent.ALT_DOWN_MASK or InputEvent.META_DOWN_MASK) != 0) return null
         if (!metaHeld) return event.keyChar.takeIf { it in '0'..'9' }?.minus('0')

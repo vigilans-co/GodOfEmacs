@@ -81,7 +81,9 @@ recording.
 `Ctrl+X` is a prefix key: press and release `Ctrl+X`, then press the next key. The plugin's
 three-key `Ctrl+X 4 …` commands are also supported. The status bar shows the pending prefix;
 `Ctrl+G` cancels it. Plugin bindings take priority, then unbound keys are offered to the selected
-fallback keymap.
+fallback keymap while a prefix or numeric argument is pending. With no pending sequence, unbound
+keys and shortcuts already bound in the active IDE keymap pass to the IDE unchanged; for example,
+`Alt+Enter` continues to open the intention actions even when Alt is configured as META.
 
 The fallback defaults to the IDE's built-in **Emacs** keymap. Change it in the plugin settings to
 the **active IDE keymap** or **None**. The fallback runs matching IDE actions (for example,
