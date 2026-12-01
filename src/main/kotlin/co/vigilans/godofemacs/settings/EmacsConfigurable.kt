@@ -10,6 +10,7 @@ import java.awt.FlowLayout
 import javax.swing.JButton
 import javax.swing.JCheckBox
 import javax.swing.JComponent
+import javax.swing.JComboBox
 import javax.swing.JLabel
 import javax.swing.JPanel
 import javax.swing.JScrollPane
@@ -20,6 +21,7 @@ class EmacsConfigurable : Configurable {
     private var panel: JPanel? = null
     private lateinit var enabled: JCheckBox
     private lateinit var extended: JCheckBox
+    private lateinit var fallback: JComboBox<String>
     private lateinit var metaName: JLabel
     private lateinit var tableModel: DefaultTableModel
     private var metaKey: MetaKey = MetaKey.DEFAULT
@@ -30,7 +32,8 @@ class EmacsConfigurable : Configurable {
     override fun createComponent(): JComponent {
         val state = EmacsSettings.getInstance().state
         enabled = JCheckBox("Enable Emacs key handling in editors")
-        extended = JCheckBox("Enable basic Emacs cursor keys (C-f, C-b, C-n, C-p, C-a, C-e, C-d, M-<, M->)")
+        extended = JCheckBox("Enable extended Emacs bindings (cursor, transpose, zap, fill, and window commands)")
+        fallback = JComboBox(arrayOf("Emacs", "Active IDE keymap", "None"))
         metaKey = MetaKey(state.metaKeyCode, state.metaKeyLocation)
         metaName = JLabel(MetaKeyValidator.displayName(metaKey))
         val change = JButton("Change…").apply {
@@ -61,6 +64,8 @@ class EmacsConfigurable : Configurable {
             add(extended)
             add(JLabel("META key (Escape and other ordinary keys are prefixes; Alt/Option/Cmd act as modifiers)"))
             add(JPanel(FlowLayout(FlowLayout.LEFT)).apply { add(metaName); add(change); add(resetMeta) })
+            add(JLabel("Fallback keymap for unbound keys"))
+            add(fallback)
             add(JLabel("Key bindings (defaults; custom overrides reset below)"))
         }
         root.add(controls, BorderLayout.NORTH)
@@ -74,7 +79,8 @@ class EmacsConfigurable : Configurable {
     override fun isModified(): Boolean {
         val state = EmacsSettings.getInstance().state
         return enabled.isSelected != state.enabled || extended.isSelected != state.extendedBindings ||
-            metaKey.keyCode != state.metaKeyCode || metaKey.location != state.metaKeyLocation || bindingOverrides != state.bindingOverrides
+            metaKey.keyCode != state.metaKeyCode || metaKey.location != state.metaKeyLocation ||
+            fallback.selectedItem != fallbackLabel(state.fallbackKeymap) || bindingOverrides != state.bindingOverrides
     }
 
     override fun apply() {
@@ -86,6 +92,7 @@ class EmacsConfigurable : Configurable {
         state.extendedBindings = extended.isSelected
         state.metaKeyCode = metaKey.keyCode
         state.metaKeyLocation = metaKey.location
+        state.fallbackKeymap = fallbackValue(fallback.selectedItem as? String)
         state.bindingOverrides.clear()
         state.bindingOverrides.putAll(bindingOverrides)
         if (!state.enabled || metaChanged || wasEnabled != state.enabled) EmacsSession.getInstance().abandon()
@@ -98,6 +105,7 @@ class EmacsConfigurable : Configurable {
         metaKey = MetaKey(state.metaKeyCode, state.metaKeyLocation)
         bindingOverrides = state.bindingOverrides.toMutableMap()
         metaName.text = MetaKeyValidator.displayName(metaKey)
+        fallback.selectedItem = fallbackLabel(state.fallbackKeymap)
         refreshBindingRows()
     }
 
@@ -112,5 +120,17 @@ class EmacsConfigurable : Configurable {
             val keys = bindingOverrides[command]?.let { if (it.isBlank()) "(unbound)" else it } ?: defaults.joinToString(", ")
             tableModel.addRow(arrayOf(command, keys))
         }
+    }
+
+    private fun fallbackLabel(value: String?): String = when (value) {
+        "active" -> "Active IDE keymap"
+        "none" -> "None"
+        else -> "Emacs"
+    }
+
+    private fun fallbackValue(label: String?): String = when (label) {
+        "Active IDE keymap" -> "active"
+        "None" -> "none"
+        else -> "emacs"
     }
 }

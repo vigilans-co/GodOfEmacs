@@ -17,6 +17,7 @@ class EmacsSettings : SimplePersistentStateComponent<EmacsSettings.State>(State(
         var metaKeyCode by property(KeyEvent.VK_ESCAPE)
         var metaKeyLocation by property(KeyEvent.KEY_LOCATION_UNKNOWN)
         var extendedBindings by property(true)
+        var fallbackKeymap by string("emacs")
 
         var bindingOverrides by map<String, String>()
     }

@@ -41,4 +41,20 @@ class TextAlgorithmsTest {
         assertEquals(OffsetRange(0, 2), KillLine.range("abcd\nef", 2, 0))
         assertEquals(OffsetRange(2, 3), KillLine.range("ab\ncd", 2, 1))
     }
+
+    @Test
+    fun transposeCharactersAndWords() {
+        assertEquals(TextEdit("bac", 2), Transpose.characters("abc", 1))
+        assertEquals(TextEdit("acb", 3), Transpose.characters("abc", 3))
+        assertEquals(TextEdit("two one three", 7), Transpose.words("one two three", 4))
+        assertEquals(null, Transpose.characters("abc", 0))
+        assertEquals(null, Transpose.words("one", 3))
+    }
+
+    @Test
+    fun zapToCharKillsThroughNthCharacterAndFoldsLowercaseTargets() {
+        assertEquals(5, ZapToChar.endOffset("aBcdEf", 0, 'e'))
+        assertEquals(4, ZapToChar.endOffset("abeEc", 0, 'E'))
+        assertEquals(null, ZapToChar.endOffset("abc", 0, 'z'))
+    }
 }

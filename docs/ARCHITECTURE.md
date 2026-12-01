@@ -65,12 +65,13 @@ The spec's "control-shift-_" is `C-_` (on a US layout `_` already requires Shift
 
 | Key | GNU Emacs | This plugin (per spec) |
 |-----|-----------|------------------------|
-| `C-x` | prefix for many commands | prefix for the macro commands only (`C-x (`, `C-x )`, `C-x e`) |
+| `C-x` | prefix for many commands | plugin bindings take priority; otherwise the configured IDE keymap handles matching sequences |
 | numeric argument | `C-u N`, `M-N`, `C-N` | `M-N` only |
 
 ### 1.4 Non-goals for v1
 
-* General multi-key prefix keymaps (`C-x` beyond the macro keys, `C-c …`), `M-x`, minibuffer, buffers/windows, rectangles, registers.
+* Full GNU Emacs emulation. The IDE fallback delegates supported shortcuts to IDE actions; it does not reproduce Emacs minibuffer, buffer/window, rectangle, or register semantics.
+* General `C-c …` sequences, or arbitrary three-stroke sequences from IDE keymaps (the platform keymap API supports at most two strokes). The plugin's own `C-x 4 …` commands are three strokes.
 * Kill-ring browsing (`M-y`); the "kill ring" is the IDE clipboard (which already keeps history).
 * Negative arguments (`M--`), `C-u`.
 * Named/persisted macros, macro editing.
@@ -177,13 +178,13 @@ Base package: `co.vigilans.godofemacs` (assumption A1, §17).
 src/main/kotlin/co/vigilans/godofemacs/
   input/      EmacsEventDispatcher, KeyProcessor, KeyTranslator, KeyChord, MetaKey,
               EditorTagger, PassThroughGuards
-  keymap/     EmacsKeymap, DefaultBindings, ChordNotation
+  keymap/     EmacsKeymap, DefaultBindings, ChordNotation, FallbackKeymap
   command/    EmacsCommand, CommandContext, CommandResult, CommandRegistry, CommandRunner,
               MotionCommands, KillCommands, CaseCommands, MarkCommands, UndoCommand,
-              MacroCommands, SearchCommands, DelegatingCommand, IdeActionInvoker
-  text/       WordScanner, CaseConverter, TextSearch, KillLine          (pure Kotlin, no platform types
+              MacroCommands, SearchCommands, EditCommands, DelegatingCommand, IdeActionInvoker
+  text/       WordScanner, CaseConverter, TextSearch, KillLine, Transpose, ZapToChar          (pure Kotlin, no platform types
                                                                           except Document in KillLine)
-  modal/      ModalSession, ISearchSession, QueryReplaceSession, QueryReplaceDialog
+  modal/      ModalSession, ISearchSession, QueryReplaceSession, QueryReplaceDialog, ZapToCharSession
   macro/      MacroStep, MacroRecorder, MacroPlayer, MacroRecordingListener
   state/      EmacsSession                                               (app service: all runtime state)
   settings/   EmacsSettings, EmacsConfigurable, MetaKeyCaptureDialog, MetaKeyValidator
@@ -253,7 +254,7 @@ static mutable state, every listener bound to a `Disposable` or declared in XML.
  KeyProcessor  — the input state machine (§5.5) ───────────────────────────────────────────────┐
         │ 1. active ModalSession (I-search / query-replace) sees the key first                 │
         │ 2. META prefix + numeric argument  (PrefixState)                                     │
-        │ 3. KeyTranslator → KeyChord candidates → EmacsKeymap → EmacsCommand                  │
+        │ 3. KeyTranslator → plugin keymap → IDE fallback keymap → IDE action                  │
         ▼                                                                                      │
  CommandRunner ──► EmacsCommand.execute(CommandContext)                                        │
         │              │                                                                       │
@@ -271,13 +272,14 @@ static mutable state, every listener bound to a `Disposable` or declared in XML.
 | `EmacsEventDispatcher` | AWT adapter. Finds the focused eligible editor, delegates to `KeyProcessor`, never throws. | none |
 | `KeyProcessor` | Decides for every key event: consume or pass through. Implements META, numeric argument, typed-event swallowing. | `swallowTyped`, `metaHeld` |
 | `KeyTranslator` | Pure function: `KeyEvent` → ordered `KeyChord` candidates; digit detection. | none |
-| `EmacsKeymap` | Immutable `Map<KeyChord, EmacsCommand>` built from defaults + overrides. | none |
+| `EmacsKeymap` | Immutable map from plugin key sequences to commands, built from defaults + overrides. | none |
+| `FallbackKeymap` | Resolves unbound shortcuts against the configured `Emacs`, active, or no fallback map. | none |
 | `EmacsCommand` + `CommandRegistry` | One object per Emacs command; registry maps id → command. | none |
 | `CommandRunner` | Executes a command, reports failures to the echo area, records it into the macro. | none |
 | `ModalSession` | Temporary key-capturing modes (I-search, query-replace). | per session |
 | `MacroRecorder` / `MacroPlayer` | Record semantic steps; replay them. | steps being recorded |
 | `EmacsSession` (app service) | **All transient runtime state** in one place. | prefix state, modal session, last macro, last search string |
-| `EmacsSettings` (app service) | Persisted configuration. | enabled, META key, binding overrides |
+| `EmacsSettings` (app service) | Persisted configuration. | enabled, META key, fallback map, binding overrides |
 | `EchoArea` | Status-bar feedback ("ESC-", "Arg: 10", "I-search: foo", errors). | current message |
 
 Layering rule: `text/` depends on nothing; `command/`, `modal/`, `macro/` depend on the platform
@@ -587,10 +589,11 @@ Decision table for `KEY_PRESSED` with focus in an eligible editor, evaluated top
 | 6 | prefix-kind META key otherwise | `metaPending = true` (keep `arg`) | yes |
 | 7 | digit, and (`metaPending` or `metaHeld` or `arg != null`) | `arg = min((arg ?: 0) * 10 + d, MAX)`, `metaPending = false` | yes |
 | 8 | idle, META not held, plain printable key | **fast path** — ordinary typing | no |
-| 9 | chord resolves to a command whose `isApplicable(ctx)` is true | reset prefix **first**, then run with `arg` | yes |
-| 10 | unbound, `metaPending` was set | reset; echo "`M-x` is undefined" | yes |
-| 11 | unbound, `arg != null`, plain printable key | reset; self-insert the character `arg` times | yes |
-| 12 | unbound otherwise | reset prefix (echo "argument discarded" if there was one) | no |
+| 9 | chord resolves to a plugin command whose `isApplicable(ctx)` is true | reset prefix **first**, then run with `arg` | yes |
+| 10 | no plugin command; configured fallback keymap has a matching action | reset prefix; run the first available IDE action `arg` times and record it as one macro step | yes |
+| 11 | no fallback action; an unbound prefix is pending | reset; echo "`M-x` is undefined" or "`C-x <key>` is undefined" | yes |
+| 12 | unbound, `arg != null`, plain printable key | reset; self-insert the character `arg` times | yes |
+| 13 | unbound otherwise | reset prefix (echo "argument discarded" if there was one) | no |
 
 Walk-through of the spec example `META-10 META-F` with default settings — keys `ESC 1 0 ESC f`:
 row 6 (`metaPending`), row 7 (`arg=1`), row 7 (`arg=10`), row 6 (`metaPending`, `arg=10`),
@@ -657,12 +660,17 @@ internal class KeyProcessor(
         }
 
         val ctx = CommandContext(editor, prefix, session)
-        val command = KeyTranslator.candidates(e, metaActive, meta)
+        val candidates = KeyTranslator.candidates(e, metaActive, meta)
+        val command = candidates
             .firstNotNullOfOrNull { keymap().lookup(it) }
             ?.takeIf { it.isApplicable(ctx) }
+        val fallbackActions = if (command == null) {
+            FallbackKeymap.actionIds(settings().fallbackKeymap, prefix.keys, prefix.metaPending, metaHeld, e, candidates)
+        } else emptyList()
 
         session.resetPrefix()               // BEFORE executing: a command may open a dialog (nested event loop)
         if (command != null) { runner.run(command, ctx); return true }                     // row 9
+        if (fallbackActions.isNotEmpty() && runner.runIdeAction(editor, fallbackActions, prefix.arg ?: 1, e)) return true // row 10
 
         return when {
             prefix.metaPending -> { echo.transient("${describe(e)} is undefined"); true }  // row 10
@@ -685,9 +693,10 @@ internal class KeyProcessor(
 
 ### 5.6 Pass-through principle
 
-A key that the plugin does not bind is **never** altered: in the idle state the original event
-continues to the IDE untouched. Arrow keys, Enter, Backspace, Tab, function keys and every IDE
-shortcut not shadowed by §6.2 work exactly as before.
+An unbound key in the idle state continues to the IDE untouched. When a plugin prefix is pending,
+the configured fallback gets the first chance to resolve it; if no action matches, the sequence is
+consumed and reported as undefined. Arrow keys, Enter, Backspace, Tab, and IDE shortcuts not
+shadowed by the plugin or a matching fallback action continue to behave as configured.
 
 ### 5.7 Swallowing `KEY_TYPED`
 
@@ -721,12 +730,13 @@ class EmacsKeymap(private val bindings: Map<List<KeyChord>, EmacsCommand>) {
 }
 ```
 
-Bindings are keyed by key sequences. Only `C-x` may start a multi-key sequence
-(`ChordNotation.parseSequence`). When a chord is a prefix, `KeyProcessor` stores it in
-`PrefixState.keys` (echo `C-x-`, keeping a pending numeric argument) and resolves the next key
-against the whole sequence; `C-g` runs `keyboard-quit`, any other unbound key echoes
-`C-x <key> is undefined` and is consumed. Overrides stay space-separated; `ChordNotation.parseBindings`
-keeps `C-x` together with the following token.
+Plugin bindings are keyed by key sequences; `C-x` and `C-x 4` may be prefixes. When a chord is a
+prefix, `KeyProcessor` stores it in `PrefixState.keys` (echoing the pending sequence and keeping a
+numeric argument) and resolves the next key against the whole sequence. Plugin bindings win; when
+none matches, `FallbackKeymap` asks the selected IDE keymap for matching actions. If no action is
+available, `C-g` runs `keyboard-quit`, or the unresolved sequence is reported and consumed.
+Overrides stay space-separated; `ChordNotation.parseBindings` keeps `C-x` and `C-x 4` together with
+their following tokens.
 
 ### 6.2 Default bindings
 
@@ -744,7 +754,7 @@ Chord notation is defined in §6.3. Several chords for one command are alternati
 | `backward-word` | `M-b` | Backward one word | §7.3 |
 | `kill-word` | `M-d` | Delete next word | §7.4 |
 | `kill-line` | `C-k` | Kill line | §7.4 |
-| `undo` | `C-_` `C-S-<minus>` | Undo | §7.4 |
+| `undo` | `C-_` `C-S-<minus>` `C-x u` | Undo | §7.4 |
 | `capitalize-word` | `M-c` | Capitalize next word | §7.3 |
 | `downcase-word` | `M-l` | Lower-case next word | §7.3 |
 | `upcase-word` | `M-u` | Upper-case word | §7.3 |
@@ -778,8 +788,19 @@ Thin delegations to IDE editor actions; with the mark active they extend the reg
 | `end-of-buffer` | `M->` | `EditorTextEnd` |
 | `backward-kill-word` | `M-DEL` | *(own implementation, mirror of `kill-word`)* |
 
-Prefer the constants in `com.intellij.openapi.actionSystem.IdeActions` over string literals where
-they exist.
+**Tier 2 — additional common Emacs commands**
+
+| Command id | Default chords | Implementation |
+|------------|----------------|----------------|
+| `transpose-chars` | `C-t` | swaps adjacent characters |
+| `transpose-words` | `M-t` | swaps adjacent words while preserving intervening separators |
+| `zap-to-char` | `M-z` | modal target-character input; kills through the requested occurrence |
+| `fill-paragraph` | `M-q` | delegates to the IDE `FillParagraph` action |
+| `list-buffers` | `C-x C-b` | delegates to the IDE `RecentFiles` action |
+| `other-window-find-file` | `C-x 4 f`, `C-x 4 C-f` | splits if needed, switches splitter, then invokes `GotoFile` |
+| `other-window-buffer` | `C-x 4 b` | splits if needed, switches splitter, then invokes `RecentFiles` |
+
+These bindings are in the extended tier and can be disabled together with the basic cursor keys.
 
 ### 6.3 Chord notation (`ChordNotation`)
 
@@ -809,7 +830,7 @@ object DefaultBindings {
         "backward-word"      to listOf("M-b"),
         "kill-word"          to listOf("M-d"),
         "kill-line"          to listOf("C-k"),
-        "undo"               to listOf("C-_", "C-S-<minus>"),
+        "undo"               to listOf("C-_", "C-S-<minus>", "C-x u"),
         "capitalize-word"    to listOf("M-c"),
         "downcase-word"      to listOf("M-l"),
         "upcase-word"        to listOf("M-u"),
@@ -824,10 +845,29 @@ object DefaultBindings {
 }
 ```
 
-### 6.4 IDE shortcuts shadowed inside main editors (document in the README)
+### 6.4 IDE keymap fallback
+
+`EmacsSettings.State.fallbackKeymap` stores `emacs` by default, or `active` / `none` from the
+settings selector. `FallbackKeymap` asks `KeymapManager` for the named **Emacs** map or current IDE
+map and resolves candidate `KeyboardShortcut`s through `Keymap.getActionIdList`. The resolver
+tries plugin-prefix + current key, `Escape` + current key and the equivalent Alt shortcut for META,
+or the current one-stroke shortcut after a numeric argument. Plugin commands always win; matches
+whose action ids belong to GodOfEmacs are filtered out to avoid recursing into its own actions.
+
+The first executable IDE action is run with `ActionManager` through `IdeActionInvoker`; a numeric
+argument repeats it, and macro recording stores one `MacroStep.IdeAction(actionId, count)`. The IDE
+keymap API represents at most two strokes, so longer sequences such as `C-x 4 f` are plugin-owned
+commands rather than fallback entries. If the selected map has no matching action, existing
+undefined-prefix handling is retained. The IDE keymap fallback invokes platform actions rather
+than copying IDE key bindings into the plugin map.
+
+Prefer the constants in `com.intellij.openapi.actionSystem.IdeActions` over string literals where
+they exist.
+
+### 6.5 IDE shortcuts shadowed inside main editors (document in the README)
 
 Default Windows/Linux keymap: `Ctrl+S` Save All (the IDE auto-saves), `Ctrl+W` Extend Selection,
-`Ctrl+K` Commit, `Ctrl+X` Cut (use `C-w`), `Ctrl+Space` Basic Completion, `Ctrl+Y` Delete Line;
+`Ctrl+K` Commit, `Ctrl+X` Cut (now the plugin's prefix), `Ctrl+Space` Basic Completion, `Ctrl+Y` Delete Line;
 tier 2 adds `Ctrl+F/B/N/P/A/E/D`, with `Ctrl+E` (Recent Files) moving to the end of the line.
 Users reach the shadowed IDE actions through
 menus, *Find Action*, or by rebinding them in *Settings | Keymap*. On macOS the default keymap
@@ -1262,6 +1302,7 @@ class EmacsSettings : SimplePersistentStateComponent<EmacsSettings.State>(State(
         var metaKeyCode by property(KeyEvent.VK_ESCAPE)
         var metaKeyLocation by property(KeyEvent.KEY_LOCATION_UNKNOWN)
         var extendedBindings by property(true)
+        var fallbackKeymap by string("emacs") // "emacs", "active", or "none"
         /** commandId → space-separated chords in ChordNotation. "" = explicitly unbound. Absent = defaults. */
         var bindingOverrides by map<String, String>()
     }
@@ -1289,6 +1330,8 @@ META key
             command key. Option/Alt/Cmd act as a modifier: hold while pressing the command key.
 
 [x] Enable basic Emacs cursor keys (C-f, C-b, C-n, C-p, C-a, C-d, M-<, M->, M-DEL)
+
+Fallback keymap: [ Emacs ▼ ]   // also Active IDE keymap or None
 
 Key bindings
   ┌──────────────────────┬──────────────────────┐
@@ -1448,8 +1491,9 @@ in whichever editor has focus when `C-x e` is pressed.
 
 * `WordScanner`, `CaseConverter`, `TextSearch`, `KillLine.range` — tables of input/caret/expected,
   including empty text, caret at 0 / end, punctuation runs, non-ASCII letters.
-* `ChordNotation` — parse/format round trip for every default key sequence; `C-x` grouping in
-  overrides; rejection of malformed input and of non-`C-x` prefixes.
+* `ChordNotation` — parse/format round trip for every default key sequence; `C-x` / `C-x 4`
+  grouping in overrides; rejection of malformed input and of unsupported prefixes.
+* `Transpose` and `ZapToChar` — count, end-of-line, failed match, and case-fold behavior.
 * `KeyTranslator` — synthetic `KeyEvent(JPanel(), id, when, modifiersEx, keyCode, keyChar)`:
   `Ctrl+K`, `Ctrl+Shift+9` with and without `keyChar '('`, Option+F (`ƒ`), Shift+F, AltGr chars.
 * `MetaKeyValidator`.
@@ -1464,6 +1508,8 @@ in whichever editor has focus when `C-x e` is pressed.
   (no real focus needed — this is why `process(e, editor)` takes the editor as a parameter).
   A tiny helper `keys("ESC 1 0 ESC f")` that expands notation into `KEY_PRESSED`/`KEY_TYPED`
   pairs keeps tests readable. Assert the consumed/passed-through result for every row of §5.5.
+* Fallback resolution and execution: `C-x C-f`, `ESC x`, `C-x o`, numeric META + fallback action,
+  plugin-binding precedence, `None` selection, and one counted macro record per fallback action.
 * Macros: record via `recorder.record(…)` and via the processor; replay ×1 and ×N; termination on
   failed search; no-progress stop.
 * I-search and query-replace sessions driven by key events; undo of a whole replace session.

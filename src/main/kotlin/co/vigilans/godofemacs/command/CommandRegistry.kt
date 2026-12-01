@@ -35,6 +35,13 @@ class CommandRegistry(session: EmacsSession) {
         DelegatingCommand("delete-char", "EditorDelete"),
         DelegatingCommand("beginning-of-buffer", "EditorTextStart"),
         DelegatingCommand("end-of-buffer", "EditorTextEnd"),
+        TransposeCharsCommand(),
+        TransposeWordsCommand(),
+        ZapToCharCommand(session),
+        DelegatingCommand("fill-paragraph", "FillParagraph"),
+        DelegatingCommand("list-buffers", "RecentFiles"),
+        OtherWindowCommand("other-window-find-file", "GotoFile"),
+        OtherWindowCommand("other-window-buffer", "RecentFiles"),
     ).associateBy(EmacsCommand::id)
 
     operator fun get(id: String): EmacsCommand? = commands[id]

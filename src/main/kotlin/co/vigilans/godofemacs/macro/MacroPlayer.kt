@@ -7,6 +7,7 @@ import co.vigilans.godofemacs.command.CommandRunner
 import co.vigilans.godofemacs.command.TextTyper
 import co.vigilans.godofemacs.modal.ISearchSession
 import co.vigilans.godofemacs.modal.QueryReplaceSession
+import co.vigilans.godofemacs.modal.ZapToCharSession
 import co.vigilans.godofemacs.state.EmacsSession
 import co.vigilans.godofemacs.state.PrefixState
 import com.intellij.openapi.editor.Editor
@@ -47,7 +48,10 @@ internal class MacroPlayer(
             TextTyper.type(editor, step.text)
             true
         }
-        is MacroStep.IdeAction -> co.vigilans.godofemacs.command.IdeActionInvoker.invoke(editor, step.actionId)
+        is MacroStep.IdeAction -> repeat(step.count.coerceIn(0, 9999)) {
+            if (!co.vigilans.godofemacs.command.IdeActionInvoker.invoke(editor, step.actionId)) return false
+        }.let { true }
+        is MacroStep.ZapToChar -> ZapToCharSession.replay(editor, step.char, step.count)
         is MacroStep.Search -> ISearchSession.replay(editor, step)
         is MacroStep.Replace -> QueryReplaceSession.replay(editor, step)
     }

@@ -24,11 +24,13 @@ object ChordNotation {
         "insert" to KeyEvent.VK_INSERT,
     )
 
-    private val prefixTokens = setOf("C-x")
+    private val prefixTokens = setOf("C-x", "C-x 4")
 
     fun parseSequence(notation: String): List<KeyChord> {
         val chords = notation.trim().split(Regex("\\s+")).map(::parse)
-        require(chords.dropLast(1).all { format(it) in prefixTokens }) { "Only C-x may prefix a key sequence: $notation" }
+        require((0 until chords.lastIndex).all { index -> formatSequence(chords.take(index + 1)) in prefixTokens }) {
+            "Unsupported key sequence prefix: $notation"
+        }
         return chords
     }
 
@@ -40,7 +42,7 @@ object ChordNotation {
         var pending = ""
         encoded.split(Regex("\\s+")).filter(String::isNotBlank).forEach { token ->
             val sequence = if (pending.isEmpty()) token else "$pending $token"
-            if (token in prefixTokens) pending = sequence
+            if (sequence in prefixTokens) pending = sequence
             else {
                 result += sequence
                 pending = ""

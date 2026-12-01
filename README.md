@@ -40,7 +40,7 @@ The sandbox is configured independently by Gradle and can be discarded after tes
 3. Open the gear menu and choose **Install Plugin from Disk…**.
 4. Select the ZIP from `build/distributions/` (do not unzip it), then restart the IDE when prompted.
 5. Open **Settings/Preferences | Editor | God of Emacs** to enable or disable handling, change or
-   reset META, and enable/disable the extended cursor bindings.
+   reset META, choose the fallback keymap, and enable/disable the extended bindings.
 
 To remove the test build, use **Settings/Preferences | Plugins**, uninstall **God of Emacs**, and
 restart the IDE. Installing a newer ZIP over the same plugin replaces the previous installed build.
@@ -61,9 +61,14 @@ held modifiers.
 | Forward/backward word | `META+F` / `META+B` |
 | Delete next word | `META+D` |
 | Kill line | `Ctrl+K` |
-| Undo | `Ctrl+Shift+-` (also `Ctrl+_`) |
+| Undo | `Ctrl+Shift+-` (also `Ctrl+_` and `Ctrl+X U`) |
 | Capitalize / lowercase / uppercase word | `META+C` / `META+L` / `META+U` |
 | Query-replace | `META+Shift+%` |
+| Transpose characters / words | `Ctrl+T` / `META+T` |
+| Zap through a character | `META+Z`, then the target character |
+| Fill paragraph | `META+Q` |
+| List recent buffers | `Ctrl+X Ctrl+B` |
+| Find file / buffer in another editor window | `Ctrl+X 4 F` / `Ctrl+X 4 Ctrl+F` / `Ctrl+X 4 B` |
 | Start/end macro recording | `Ctrl+X (` / `Ctrl+X )` |
 | Move to beginning/end of line (extended bindings) | `Ctrl+A` / `Ctrl+E` |
 | Execute last macro | `Ctrl+X E` |
@@ -73,14 +78,22 @@ Numeric repeats are entered as `META`, the digits, then the command. For example
 macro ten times. Only one macro is kept, in memory, and it is replaced by the next non-empty
 recording.
 
-`Ctrl+X` is a prefix key: press and release `Ctrl+X`, then press the next key (`(`, `)`, or `E`).
-The status bar shows `C-x-` while the plugin waits; `Ctrl+G` cancels, and any other key reports
-that the sequence is undefined.
+`Ctrl+X` is a prefix key: press and release `Ctrl+X`, then press the next key. The plugin's
+three-key `Ctrl+X 4 …` commands are also supported. The status bar shows the pending prefix;
+`Ctrl+G` cancels it. Plugin bindings take priority, then unbound keys are offered to the selected
+fallback keymap.
 
-The plugin intercepts its own bindings in main file editors; unbound keys continue to the IDE. Some
-defaults intentionally shadow IDE shortcuts in Windows/Linux keymaps while editing: `Ctrl+S` (Save
-All), `Ctrl+W` (Extend Selection), `Ctrl+K` (Commit), `Ctrl+X` (Cut), and `Ctrl+Space` (Basic
-Completion); use `Ctrl+W` to cut the region. The
+The fallback defaults to the IDE's built-in **Emacs** keymap. Change it in the plugin settings to
+the **active IDE keymap** or **None**. The fallback runs matching IDE actions (for example,
+`Ctrl+X Ctrl+F` opens the IDE's file chooser, `Ctrl+X H` selects all, and `Ctrl+X O` switches
+editor splitters); it does not reimplement those actions. If no fallback action matches, a pending
+prefix reports that the sequence is undefined. IDE keymaps support at most two strokes, so the
+plugin handles its own three-stroke `Ctrl+X 4 …` bindings.
+
+The plugin intercepts its own bindings in main file editors; other unbound keys continue to the IDE.
+Some defaults intentionally shadow IDE shortcuts in Windows/Linux keymaps while editing: `Ctrl+S`
+(Save All), `Ctrl+W` (Extend Selection), `Ctrl+K` (Commit), `Ctrl+X` (now a prefix), and
+`Ctrl+Space` (Basic Completion); use `Ctrl+W` to cut the region. The
 extended bindings also use `Ctrl+F/B/N/P/A/E/D`; `Ctrl+E` moves to the end of the line when those
 bindings are enabled. Use the IDE menus or Find
 Action for those IDE commands, or disable God of Emacs in its settings. Dialogs, consoles, and diff

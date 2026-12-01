@@ -6,6 +6,7 @@ import com.intellij.ide.DataManager
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.editor.actionSystem.TypedAction
 import com.intellij.openapi.command.WriteCommandAction
+import java.awt.event.InputEvent
 
 internal fun CommandContext.edit(name: String, action: () -> Unit): Boolean {
     val project = project ?: return false
@@ -15,11 +16,11 @@ internal fun CommandContext.edit(name: String, action: () -> Unit): Boolean {
 }
 
 internal object IdeActionInvoker {
-    fun invoke(editor: Editor, actionId: String): Boolean {
+    fun invoke(editor: Editor, actionId: String, inputEvent: InputEvent? = null): Boolean {
         val action = ActionManager.getInstance().getAction(actionId) ?: return false
         return ActionManager.getInstance().tryToExecute(
             action,
-            null,
+            inputEvent,
             editor.contentComponent,
             ActionPlaces.KEYBOARD_SHORTCUT,
             true,

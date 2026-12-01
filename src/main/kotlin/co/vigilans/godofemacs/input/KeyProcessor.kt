@@ -3,6 +3,7 @@ package co.vigilans.godofemacs.input
 import co.vigilans.godofemacs.command.CommandContext
 import co.vigilans.godofemacs.keymap.ChordNotation
 import co.vigilans.godofemacs.keymap.EmacsKeymap
+import co.vigilans.godofemacs.keymap.FallbackKeymap
 import co.vigilans.godofemacs.settings.EmacsSettings
 import co.vigilans.godofemacs.state.EmacsSession
 import co.vigilans.godofemacs.state.MAX_PREFIX_ARG
@@ -86,12 +87,16 @@ internal class KeyProcessor(private val session: EmacsSession) {
         val command = (candidates.firstNotNullOfOrNull { keymap.lookup(prefix.keys + it) }
             ?: candidates.firstNotNullOfOrNull { keymap.lookup(it) }?.takeIf { prefix.keys.isNotEmpty() && it.id == "keyboard-quit" })
             ?.takeIf { it.isApplicable(context) }
+        val fallbackActions = if (command == null) {
+            FallbackKeymap.actionIds(settings.fallbackKeymap, prefix.keys, prefix.metaPending, metaHeld, event, candidates)
+        } else emptyList()
 
         session.resetPrefix()
         if (command != null) {
             session.commandRunner.run(command, context)
             return true
         }
+        if (fallbackActions.isNotEmpty() && session.commandRunner.runIdeAction(editor, fallbackActions, prefix.arg ?: 1, event)) return true
         return when {
             prefix.keys.isNotEmpty() -> {
                 val key = if (KeyTranslator.isPlainPrintable(event, meta)) event.keyChar.toString() else describe(event, meta)
