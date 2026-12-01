@@ -943,7 +943,7 @@ Shared helpers:
 
 ```kotlin
 /** Runs an undoable document modification; false if the document is read-only (the IDE shows its usual hint). */
-internal fun CommandContext.edit(name: String, action: () -> Unit): Boolean {
+internal fun CommandContext.edit(@NlsContexts.Command name: String, action: () -> Unit): Boolean {
     if (!EditorModificationUtil.checkModificationAllowed(editor) || !EditorModificationUtil.requestWriting(editor)) return false
     WriteCommandAction.runWriteCommandAction(project, name, null, Runnable(action))
     return true
@@ -970,6 +970,11 @@ internal object TextTyper {
     }
 }
 ```
+
+Undo/redo command names are localized, title-cased messages from `GodOfEmacsBundle`; pass those
+display strings to `edit` and `WriteCommandAction`, never the lowercase Emacs command ids. Keeping
+`edit`'s name annotated with `@NlsContexts.Command` lets the IDE inspections enforce this for every
+caller.
 
 ### 7.3 Text algorithms (`text/` — pure, unit-tested)
 

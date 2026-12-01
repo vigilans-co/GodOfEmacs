@@ -1,5 +1,6 @@
 package co.vigilans.godofemacs.modal
 
+import co.vigilans.godofemacs.GodOfEmacsBundle
 import co.vigilans.godofemacs.input.KeyEventHelpers
 import co.vigilans.godofemacs.input.MetaKey
 import co.vigilans.godofemacs.macro.Decision
@@ -73,7 +74,7 @@ internal class QueryReplaceSession(
         decisions += Decision.REPLACE_ALL
         val document = editor.document
         val project = editor.project ?: return
-        WriteCommandAction.runWriteCommandAction(project, "Query Replace", groupId, {
+        WriteCommandAction.runWriteCommandAction(project, GodOfEmacsBundle.message("command.query.replace"), groupId, {
                 var next = start
                 while (true) {
                     val found = TextSearch.find(document.charsSequence, from, next, forward = true, ignoreCase = false)
@@ -89,7 +90,7 @@ internal class QueryReplaceSession(
     private fun write(action: () -> Unit): Boolean {
         val project = editor.project ?: return false
         if (!editor.document.isWritable || editor.isViewer) return false
-        WriteCommandAction.runWriteCommandAction(project, "Query Replace", groupId, Runnable(action))
+        WriteCommandAction.runWriteCommandAction(project, GodOfEmacsBundle.message("command.query.replace"), groupId, Runnable(action))
         return true
     }
 
@@ -147,7 +148,7 @@ internal class QueryReplaceSession(
                 val end = found + step.from.length
                 if (decision == Decision.REPLACE || decision == Decision.REPLACE_AND_EXIT || decision == Decision.REPLACE_ALL) {
                     val project = editor.project ?: return false
-                    WriteCommandAction.runWriteCommandAction(project, "Query Replace", null, {
+                    WriteCommandAction.runWriteCommandAction(project, GodOfEmacsBundle.message("command.query.replace"), null, {
                         editor.document.replaceString(found, end, step.to)
                     })
                     matchedAny = true
@@ -163,7 +164,7 @@ internal class QueryReplaceSession(
                         )
                         if (next < 0) break
                         val project = editor.project ?: return false
-                        WriteCommandAction.runWriteCommandAction(project, "Query Replace", null, {
+                        WriteCommandAction.runWriteCommandAction(project, GodOfEmacsBundle.message("command.query.replace"), null, {
                             editor.document.replaceString(next, next + step.from.length, step.to)
                         })
                         pos = next + step.to.length

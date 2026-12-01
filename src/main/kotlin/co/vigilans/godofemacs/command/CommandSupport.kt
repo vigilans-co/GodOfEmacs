@@ -6,9 +6,10 @@ import com.intellij.ide.DataManager
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.editor.actionSystem.TypedAction
 import com.intellij.openapi.command.WriteCommandAction
+import com.intellij.openapi.util.NlsContexts
 import java.awt.event.InputEvent
 
-internal fun CommandContext.edit(name: String, action: () -> Unit): Boolean {
+internal fun CommandContext.edit(@NlsContexts.Command name: String, action: () -> Unit): Boolean {
     val project = project ?: return false
     if (editor.isViewer || !editor.document.isWritable) return false
     WriteCommandAction.runWriteCommandAction(project, name, null, Runnable(action))
