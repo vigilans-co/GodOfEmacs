@@ -117,7 +117,7 @@ class EmacsConfigurable : Configurable {
         if (!::tableModel.isInitialized) return
         tableModel.rowCount = 0
         (DefaultBindings.TIER1 + DefaultBindings.TIER2).forEach { (command, defaults) ->
-            val keys = bindingOverrides[command]?.let { if (it.isBlank()) "(unbound)" else it } ?: defaults.joinToString(", ")
+            val keys = bindingOverrides[command]?.let { it.ifBlank { "(unbound)" } } ?: defaults.joinToString(", ")
             tableModel.addRow(arrayOf(command, keys))
         }
     }

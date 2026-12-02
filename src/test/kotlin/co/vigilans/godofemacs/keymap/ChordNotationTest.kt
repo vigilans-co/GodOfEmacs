@@ -21,7 +21,7 @@ class ChordNotationTest {
     fun threeKeyBindingsKeepBothPrefixes() {
         val notation = "C-x 4 f"
         assertEquals(notation, ChordNotation.formatSequence(ChordNotation.parseSequence(notation)))
-        assertEquals(listOf("C-x 4 f", "C-x 4 C-f", "C-x 4 b"), ChordNotation.parseBindings(notation + " C-x 4 C-f C-x 4 b"))
+        assertEquals(listOf("C-x 4 f", "C-x 4 C-f", "C-x 4 b"), ChordNotation.parseBindings("$notation C-x 4 C-f C-x 4 b"))
     }
 
     @Test(expected = IllegalArgumentException::class)
