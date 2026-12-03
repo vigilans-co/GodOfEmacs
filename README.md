@@ -33,6 +33,12 @@ To launch a disposable IDE sandbox with the plugin loaded, run:
 Use this sandbox to test key handling without changing the plugins installed in your normal IDE.
 The sandbox is configured independently by Gradle and can be discarded after testing.
 
+To launch a local split-mode frontend/backend pair for remote-development testing, run:
+
+```bash
+./gradlew runIde -PsplitMode=true
+```
+
 ## Install into an IntelliJ IDE for testing
 
 1. Build the ZIP with `./gradlew buildPlugin`.
@@ -44,6 +50,24 @@ The sandbox is configured independently by Gradle and can be discarded after tes
 
 To remove the test build, use **Settings/Preferences | Plugins**, uninstall **God of Emacs**, and
 restart the IDE. Installing a newer ZIP over the same plugin replaces the previous installed build.
+
+## Remote Development
+
+God of Emacs is packaged as one ZIP containing a frontend module. In a regular IDE, the platform
+loads the module in-process; with JetBrains Gateway, key handling, editor commands, macro state, and
+settings run in the JetBrains Client where keyboard input and editor interactions happen. There is
+no backend module to install or synchronize.
+
+For a Gateway session, install or enable God of Emacs in the JetBrains Client, then restart the
+Client if prompted. When installing from disk, use the same ZIP from `build/distributions/`; the
+frontend module descriptor ensures it is loaded on the frontend. A Marketplace installation uses
+the plugin's module dependencies to determine where the plugin can run.
+
+The active mark is stored per editor in the frontend and the region is re-applied when the caret or
+selection changes, so it remains visible after remote caret updates. Editing, clicking in the editor,
+`Ctrl+G`, copying or cutting the region, and starting query-replace deactivate the mark.
+Navigation uses selection-aware IDE actions while the mark is active, so arrow and Emacs motion keys
+extend the region rather than restoring its previous endpoint.
 
 ## Default commands
 

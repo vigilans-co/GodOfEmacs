@@ -1,0 +1,28 @@
+<idea-plugin>
+  <dependencies>
+    <module name="intellij.platform.frontend"/>
+  </dependencies>
+
+  <resource-bundle>messages.GodOfEmacsBundle</resource-bundle>
+
+  <extensions defaultExtensionNs="com.intellij">
+    <postStartupActivity implementation="co.vigilans.godofemacs.EmacsStartupActivity"/>
+    <editorFactoryListener implementation="co.vigilans.godofemacs.input.EditorTagger"/>
+    <ideEventQueueDispatcher implementation="co.vigilans.godofemacs.input.EmacsEventDispatcher"/>
+    <applicationConfigurable parentId="editor"
+                             id="co.vigilans.godofemacs.settings"
+                             instance="co.vigilans.godofemacs.settings.EmacsConfigurable"
+                             bundle="messages.GodOfEmacsBundle" key="settings.display.name"/>
+    <statusBarWidgetFactory id="GodOfEmacs.EchoArea"
+                            implementation="co.vigilans.godofemacs.ui.EchoAreaWidgetFactory"/>
+  </extensions>
+
+  <applicationListeners>
+    <listener class="co.vigilans.godofemacs.macro.MacroRecordingListener"
+              topic="com.intellij.openapi.actionSystem.ex.AnActionListener"/>
+  </applicationListeners>
+
+  <actions>
+    <action id="GodOfEmacs.Toggle" class="co.vigilans.godofemacs.ToggleEmacsAction"/>
+  </actions>
+</idea-plugin>

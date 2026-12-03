@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "co.vigilans.godofemacs"
-version = "0.1.1"
+version = "1.0.0"
 
 repositories {
     mavenCentral()
@@ -22,10 +22,13 @@ dependencies {
     intellijPlatform {
         intellijIdea("2026.2.5")
         testFramework(TestFrameworkType.Platform)
+        pluginModule(implementation(project(":frontend")))
     }
 }
 
 intellijPlatform {
+    splitMode = providers.gradleProperty("splitMode").map(String::toBoolean).getOrElse(false)
+    pluginInstallationTarget = org.jetbrains.intellij.platform.gradle.tasks.aware.SplitModeAware.PluginInstallationTarget.BOTH
     pluginConfiguration {
         ideaVersion {
             sinceBuild = "262"
@@ -49,4 +52,5 @@ intellijPlatform {
 
 tasks.test {
     useJUnit()
+    dependsOn(":frontend:test")
 }

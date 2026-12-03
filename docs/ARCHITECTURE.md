@@ -77,7 +77,17 @@ The spec's "control-shift-_" is `C-_` (on a US layout `_` already requires Shift
 * Named/persisted macros, macro editing.
 * Regex search/replace.
 * Editors other than main file editors (dialogs, consoles, diff viewers, commit message field).
-* Remote Development / split-mode specifics.
+
+### 1.5 Split Mode
+
+All runtime code is in the `co.vigilans.godofemacs.frontend` module: key dispatch, editor commands,
+macro and session state, settings, and UI. The root plugin descriptor requires that module when
+frontend APIs are available, so it runs in-process in a regular IDE and in the JetBrains Client for
+Gateway sessions. No backend module or RPC layer is needed because the plugin only handles
+frontend-side interactions.
+
+The build produces one plugin ZIP. For Gateway, the plugin must be installed or enabled in the
+JetBrains Client; a local ZIP install uses the same archive as a regular IDE.
 
 ---
 
@@ -95,13 +105,10 @@ The spec's "control-shift-_" is `C-_` (on a US layout `_` already requires Shift
 | Gradle wrapper | `9.9.x` | **[verified]** template value |
 | Test framework | JUnit 4 + `TestFrameworkType.Platform` | `BasePlatformTestCase` |
 
-The only API in this design that is sensitive to the platform version is
-`IdeEventQueue.NonLockedEventDispatcher`, which exists since **2025.3 (253)** **[verified]**.
-Compatibility can therefore be widened to `253+` later by compiling against 2025.3 with a JVM 21
-toolchain; do not attempt this in v1.
-
-The plugin MUST depend only on `com.intellij.modules.platform` and `com.intellij.modules.lang`
-so it loads in every IntelliJ-based IDE. It MUST NOT bundle the Kotlin stdlib or coroutines.
+The frontend module depends on the platform's `intellij.platform.frontend` module. The main plugin
+descriptor contains only the plugin identity and module declaration; runtime registrations and the
+resource bundle belong to the frontend module descriptor. The plugin MUST NOT bundle the Kotlin
+stdlib or coroutines.
 
 **Start from the official template** (<https://github.com/JetBrains/intellij-platform-plugin-template>)
 and copy its Gradle files verbatim rather than typing them from memory; then reduce to:
@@ -129,6 +136,7 @@ project-level block is stable.
 ```kotlin
 // build.gradle.kts
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+import org.jetbrains.intellij.platform.gradle.tasks.aware.SplitModeAware
 
 plugins {
     id("org.jetbrains.kotlin.jvm")
@@ -147,10 +155,13 @@ dependencies {
     intellijPlatform {
         intellijIdea("2026.2.5")
         testFramework(TestFrameworkType.Platform)
+        pluginModule(implementation(project(":frontend")))
     }
 }
 
 intellijPlatform {
+    splitMode = providers.gradleProperty("splitMode").map(String::toBoolean).getOrElse(false)
+    pluginInstallationTarget = SplitModeAware.PluginInstallationTarget.BOTH
     pluginConfiguration {
         ideaVersion {
             sinceBuild = "262"
@@ -175,7 +186,7 @@ org.gradle.caching = true
 Base package: `co.vigilans.godofemacs` (assumption A1, §17).
 
 ```
-src/main/kotlin/co/vigilans/godofemacs/
+frontend/src/main/kotlin/co/vigilans/godofemacs/
   input/      EmacsEventDispatcher, KeyProcessor, KeyTranslator, KeyChord, MetaKey,
               EditorTagger, PassThroughGuards
   keymap/     EmacsKeymap, DefaultBindings, ChordNotation, FallbackKeymap
@@ -190,10 +201,11 @@ src/main/kotlin/co/vigilans/godofemacs/
   settings/   EmacsSettings, EmacsConfigurable, MetaKeyCaptureDialog, MetaKeyValidator
   ui/         EchoArea, EchoAreaWidget, EchoAreaWidgetFactory
   EmacsStartupActivity.kt, GodOfEmacsBundle.kt, ToggleEmacsAction.kt
-src/main/resources/
-  META-INF/plugin.xml
+frontend/src/main/resources/
+  co.vigilans.godofemacs.frontend.xml
   messages/GodOfEmacsBundle.properties
-src/test/kotlin/co/vigilans/godofemacs/…   (mirrors main)
+frontend/src/test/kotlin/co/vigilans/godofemacs/…   (mirrors main)
+src/main/resources/META-INF/plugin.xml             (plugin identity and frontend module)
 ```
 
 ### 2.3 `plugin.xml`
@@ -205,33 +217,16 @@ src/test/kotlin/co/vigilans/godofemacs/…   (mirrors main)
   <vendor>Vigilans</vendor>
   <description><![CDATA[Emacs key bindings, keyboard macros and command repeats for JetBrains IDEs.]]></description>
 
-  <depends>com.intellij.modules.platform</depends>
-  <depends>com.intellij.modules.lang</depends>
-
-  <resource-bundle>messages.GodOfEmacsBundle</resource-bundle>
-
-  <extensions defaultExtensionNs="com.intellij">
-    <postStartupActivity implementation="co.vigilans.godofemacs.EmacsStartupActivity"/>
-    <editorFactoryListener implementation="co.vigilans.godofemacs.input.EditorTagger"/>
-    <applicationConfigurable parentId="editor"
-                             id="co.vigilans.godofemacs.settings"
-                             instance="co.vigilans.godofemacs.settings.EmacsConfigurable"
-                             bundle="messages.GodOfEmacsBundle" key="settings.display.name"/>
-    <statusBarWidgetFactory id="GodOfEmacs.EchoArea"
-                            implementation="co.vigilans.godofemacs.ui.EchoAreaWidgetFactory"/>
-  </extensions>
-
-  <applicationListeners>
-    <listener class="co.vigilans.godofemacs.macro.MacroRecordingListener"
-              topic="com.intellij.openapi.actionSystem.ex.AnActionListener"/>
-  </applicationListeners>
-
-  <actions>
-    <!-- No default shortcut: discoverable through Find Action, assignable in Settings | Keymap. -->
-    <action id="GodOfEmacs.Toggle" class="co.vigilans.godofemacs.ToggleEmacsAction"/>
-  </actions>
+  <content>
+    <module name="co.vigilans.godofemacs.frontend"
+            required-if-available="intellij.platform.frontend"/>
+  </content>
 </idea-plugin>
 ```
+
+The frontend module descriptor (`frontend/src/main/resources/co.vigilans.godofemacs.frontend.xml`)
+declares the `intellij.platform.frontend` dependency and contains the resource bundle, extensions,
+listeners, and actions.
 
 Services (`EmacsSettings`, `EmacsSession`, `EchoArea`, `DispatcherInstaller`) use the `@Service`
 annotation and need no XML. The plugin MUST stay *dynamic* (installable without restart): no
@@ -248,7 +243,7 @@ static mutable state, every listener bound to a `Disposable` or declared in XML.
  IdeEventQueue ──► IdePopupManager          (an active popup gets the event first)
         │
         ▼
- EmacsEventDispatcher : IdeEventQueue.NonLockedEventDispatcher        installed once per application
+ EmacsEventDispatcher : IdeEventQueue.EventDispatcher                  registered by the frontend module
         │   plugin enabled?   focus owner is a tagged main editor?
         ▼
  KeyProcessor  — the input state machine (§5.5) ───────────────────────────────────────────────┐
@@ -291,7 +286,7 @@ editor API; only `input/` knows about AWT events; only `settings/` and `ui/` bui
 
 ### D1 — Intercept keys in an `IdeEventQueue` dispatcher, not through the IDE keymap
 
-*Chosen:* one `IdeEventQueue.NonLockedEventDispatcher` that sees key events before the IDE keymap,
+*Chosen:* one `IdeEventQueue.EventDispatcher` that sees key events before the IDE keymap,
 plus a plugin-owned keymap and command table.
 
 *Why not register `AnAction`s with `<keyboard-shortcut>`?*
@@ -309,22 +304,24 @@ table), and inside main editors the plugin's bindings shadow IDE shortcuts on th
 Mitigations: strict editor scoping (§5.2), a global enable switch, the `GodOfEmacs.Toggle`
 action, and pass-through for idle unbound keys and native shortcuts on a held META modifier.
 
-### D2 — The mark is the platform's *sticky selection*
+### D2 — The mark is frontend-owned; selection is re-applied explicitly
 
-`EditorEx.setStickySelection(true)` anchors a selection at the caret; from then on **every** caret
-movement (ours or the IDE's: arrows, Page Down, mouse-free navigation) extends it. **[verified]**:
-`EditorImpl` re-applies the selection in a caret listener, `CaretImpl.removeSelection()` is a
-no-op while sticky, any document change switches sticky mode off, and switching it off removes
-the selection. This is exactly Emacs' transient mark and costs zero code. `MarkCommands` wraps it
-so the mechanism can be swapped later.
+`Mark` stores a `RangeMarker` per editor and listens for caret and selection changes. While active,
+it sets the primary caret's selection from the mark to the caret, restoring the region if a remote
+caret update clears it. Sticky selection remains enabled for local IDE behavior, but it is not the
+source of truth in Gateway sessions. Navigation dispatches to the corresponding `WithSelection`
+action while the mark is active, advancing the region endpoint before selection is restored. A
+document edit, mouse press, `C-g`, region copy/cut, query-replace, or editor release deactivates the
+mark and disposes its listeners and range marker.
 
 ### D3 — The kill ring is the platform's `KillRingUtil` + clipboard
 
 `com.intellij.openapi.editor.actions.KillRingUtil` **[verified]** provides
 `cut(editor, start, end)` and `copyToKillRing(editor, start, end, cut)`. It puts a
 `KillRingTransferable` on the clipboard, which the platform merges with an adjacent previous kill
-(so `C-k C-k C-k` yanks back as one block) and it deactivates the sticky selection. `C-y` is the
-IDE paste action. No custom kill ring.
+(so `C-k C-k C-k` yanks back as one block). Region commands capture the selected offsets and
+deactivate the explicit mark before copying or cutting. `C-y` is the IDE paste action. No custom
+kill ring.
 
 ### D4 — Macros record *semantic steps*, not raw key events
 
@@ -347,67 +344,13 @@ consumed (§5.7). This avoids split logic and makes the state machine testable w
 
 ## 5. Input pipeline
 
-### 5.1 Installing the dispatcher
+### 5.1 Registering the dispatcher
 
-**[verified]** Since 2025.3 `IdeEventQueue` has two overloads: `addDispatcher(EventDispatcher, Disposable?)`,
-which is deprecated ("Use version for NonLockedEventDispatcher"), and
-`addDispatcher(NonLockedEventDispatcher, Disposable?)`. Use the second. Such dispatchers are called
-on the EDT **without the write-intent lock** (see §12.1) and **after** `IdePopupManager` — an
-active popup gets the event first.
-
-The two interfaces are declared differently per branch, which constrains how the dispatcher is written:
-
-| Branch | Declaration | Consequence |
-|--------|-------------|-------------|
-| `253` – `263` (incl. target `262`) | `fun interface EventDispatcher`; `interface NonLockedEventDispatcher : EventDispatcher` (a plain marker interface) | no SAM constructor for `NonLockedEventDispatcher` — a lambda would bind to the deprecated, locked overload |
-| `master` | `fun interface NonLockedEventDispatcher`; `@Deprecated fun interface EventDispatcher : NonLockedEventDispatcher` | hierarchy inverted, `EventDispatcher` itself deprecated |
-
-Code that is correct on both: declare a **class or `object :` expression** whose only supertype is
-`IdeEventQueue.NonLockedEventDispatcher`, and pass it with that static type (never through a
-variable typed `EventDispatcher`, never as a lambda).
-
-```kotlin
-@Service(Service.Level.APP)
-class DispatcherInstaller : Disposable {
-    private val installed = AtomicBoolean()
-
-    fun ensureInstalled() {
-        if (!installed.compareAndSet(false, true)) return
-        EditorTagger.tagExistingEditors()
-        IdeEventQueue.getInstance().addDispatcher(EmacsEventDispatcher(service<EmacsSession>().processor), this)
-    }
-
-    override fun dispose() {}          // the queue removes the dispatcher when this service is disposed
-}
-
-class EmacsStartupActivity : ProjectActivity {
-    override suspend fun execute(project: Project) = service<DispatcherInstaller>().ensureInstalled()
-}
-```
-
-```kotlin
-private val LOG = logger<EmacsEventDispatcher>()
-
-internal class EmacsEventDispatcher(private val processor: KeyProcessor) : IdeEventQueue.NonLockedEventDispatcher {
-    override fun dispatch(e: AWTEvent): Boolean {
-        try {
-            if (e is MouseEvent) {
-                if (e.id == MouseEvent.MOUSE_PRESSED) processor.onMousePressed()
-                return false
-            }
-            if (e !is KeyEvent) return false
-            if (!EmacsSettings.getInstance().state.enabled) return false
-            return processor.process(e, EditorTagger.focusedEditor())
-        }
-        catch (t: ProcessCanceledException) { throw t }
-        catch (t: Throwable) {
-            LOG.error(t)                 // never let an exception escape into the event queue
-            processor.resetAll()
-            return false
-        }
-    }
-}
-```
+The frontend module descriptor registers `EmacsEventDispatcher` through the
+`ideEventQueueDispatcher` extension. It implements `IdeEventQueue.EventDispatcher`, which lets the
+platform manage write-intent for editor access; the dispatcher is registered declaratively rather
+than installed by `DispatcherInstaller`. The module is loaded in the JetBrains Client for Gateway
+sessions, so it observes key events where the user is typing.
 
 Returning `true` means "consumed": the IDE and the focused component never see the event.
 
@@ -421,6 +364,7 @@ internal class EditorTagger : EditorFactoryListener {
     override fun editorCreated(event: EditorFactoryEvent) = tag(event.editor)
 
     override fun editorReleased(event: EditorFactoryEvent) {
+        Mark.deactivate(event.editor)
         event.editor.contentComponent.putClientProperty(KEY, null)
         serviceIfCreated<EmacsSession>()?.editorReleased(event.editor)
     }
@@ -634,7 +578,7 @@ internal class KeyProcessor(
         if (session.modal == null && session.prefix.isIdle && !metaHeld &&
             KeyTranslator.isPlainPrintable(e, meta)) return false
 
-        return WriteIntentReadAction.compute(Computable { handle(e, editor, meta) })       // §12.1
+        return handle(e, editor, meta)                                                     // §12.1
     }
 
     private fun handle(e: KeyEvent, editor: Editor, meta: MetaKey): Boolean {
@@ -1043,11 +987,11 @@ caret only.
 | `kill-word` | `edit { KillRingUtil.cut(editor, offset, forwardWordEnd(…, count)) }`. Nothing to kill → `Ok`. |
 | `backward-kill-word` | `KillRingUtil.cut(editor, backwardWordStart(…, count), offset)`. |
 | `kill-line` | `edit { KillRingUtil.cut(editor, range.first, range.last) }` with the table above. At end of buffer → `Failed("End of buffer")`. |
-| `kill-region` | Selection required, else `Failed("The mark is not set now, so there is no region")`. `edit { KillRingUtil.cut(editor, selectionStart, selectionEnd) }`. |
-| `kill-ring-save` | `KillRingUtil.copyToKillRing(editor, start, end, false)` — this also deactivates the mark. No selection → same failure as above. |
+| `kill-region` | Selection required, else `Failed("The mark is not set now, so there is no region")`. Capture the selected offsets, deactivate the mark, then `edit { KillRingUtil.cut(editor, start, end) }`. |
+| `kill-ring-save` | Capture the selected offsets, deactivate the mark, then `KillRingUtil.copyToKillRing(editor, start, end, false)`. No selection → same failure as above. |
 | `yank` | `IdeActionInvoker.invoke(editor, "EditorPaste")`, `count` is ignored. |
-| `set-mark-command` | `(editor as? EditorEx)`: set sticky selection `false` then `true`, so the mark is (re)placed at the caret and the region is empty and active. Echo "Mark set". |
-| `keyboard-quit` | `isApplicable`: prefix not idle, **or** sticky selection on, **or** editor has a selection, **or** macro being recorded. Action: sticky off, `selectionModel.removeSelection()`, abort recording (keep the previous macro), echo "Quit". `recordable = false`. |
+| `set-mark-command` | Activate a `Mark` `RangeMarker` at the caret and enable sticky selection for local behavior. The mark and empty region become active. Echo "Mark set". |
+| `keyboard-quit` | `isApplicable`: prefix not idle, **or** mark active, **or** sticky selection on, **or** editor has a selection, **or** macro being recorded. Action: deactivate the mark, remove the selection, abort recording (keep the previous macro), echo "Quit". `recordable = false`. |
 | `undo` | `val fe = TextEditorProvider.getInstance().getTextEditor(editor); val um = UndoManager.getInstance(project)`; up to `count` times `if (um.isUndoAvailable(fe)) um.undo(fe)`. Nothing to undo → `Failed("No further undo information")`. MUST NOT be called inside a command or write action. No project → `Failed`. |
 | `capitalize-word` / `downcase-word` / `upcase-word` | `edit { document.replaceString(start, end, converted) }`, caret to `end`. |
 | `kmacro-start-macro` / `kmacro-end-macro` / `kmacro-call-macro` | §9. |
@@ -1455,13 +1399,9 @@ All user-visible strings go through `GodOfEmacsBundle` (`DynamicBundle`).
 ### 12.1 Threading
 
 * Everything runs on the **EDT**. No coroutines, no background threads, no PSI.
-* **[verified]** `NonLockedEventDispatcher.dispatch` is invoked **without** the write-intent lock.
-  Therefore: the cheap checks (enabled, focus tag, fast path) touch only AWT state and plain
-  fields; everything that reads or modifies editor/document state runs inside
-  `WriteIntentReadAction.compute { … }` (one wrapper in `KeyProcessor.onPressed`). On 2026.2,
-  this is the available editor-access wrapper for a non-locked dispatcher; alternatives either
-  acquire locks in a deprecated/discouraged way or are also experimental. Suppress its
-  `UnstableApiUsage` warning narrowly on `onPressed`, and keep the call in that single place.
+* The registered `IdeEventQueue.EventDispatcher` runs with platform-managed write-intent, so
+  `KeyProcessor` can access the editor without an experimental `WriteIntentReadAction` wrapper.
+  The plain-typing fast path remains before editor-dependent command handling.
 * Document changes: always `WriteCommandAction.runWriteCommandAction(project, name, groupId, runnable)`.
 * Commands may open modal dialogs (query-replace). The dispatcher is then re-entered from the
   nested event loop, which is why the prefix state is reset *before* a command executes and why
@@ -1591,8 +1531,8 @@ Not checked against sources for this document — confirm by compiling/testing:
 
 ## 16. Pitfalls checklist
 
-* [ ] Dispatchers are classes/`object :` expressions implementing **only** `NonLockedEventDispatcher` — never a lambda, never typed as `EventDispatcher` (§5.1).
-* [ ] No editor/document access outside `WriteIntentReadAction` in the dispatcher path.
+* [ ] The event queue dispatcher uses `IdeEventQueue.EventDispatcher` and is registered by the frontend module descriptor (§5.1).
+* [ ] Editor/document access stays in platform-managed write-intent; do not add `WriteIntentReadAction`.
 * [ ] Fast path for plain typing takes no lock, allocates nothing, touches no services beyond settings.
 * [ ] `KEY_TYPED` swallowing happens before the focus check.
 * [ ] Prefix state reset **before** command execution (nested event loops).
@@ -1607,7 +1547,7 @@ Not checked against sources for this document — confirm by compiling/testing:
 * [ ] Modal sessions always remove their highlighter and prompt (`finish()` idempotent; also on editor release).
 * [ ] Numeric argument capped at `MAX_PREFIX_ARG`; macro replay stops on failure or no progress.
 * [ ] No static mutable state; plugin loads and unloads without restart.
-* [ ] No Kotlin stdlib/coroutines bundled; only `platform` + `lang` module dependencies.
+* [ ] No Kotlin stdlib/coroutines bundled; frontend module dependency is `intellij.platform.frontend`.
 
 ---
 
