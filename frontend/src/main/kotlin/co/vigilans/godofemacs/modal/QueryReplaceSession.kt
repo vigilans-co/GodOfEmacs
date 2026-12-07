@@ -10,6 +10,7 @@ import co.vigilans.godofemacs.state.Mark
 import co.vigilans.godofemacs.text.TextSearch
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.editor.Editor
+import com.intellij.openapi.editor.ScrollType
 import com.intellij.openapi.editor.colors.EditorColors
 import com.intellij.openapi.editor.markup.HighlighterLayer
 import com.intellij.openapi.editor.markup.HighlighterTargetArea
@@ -101,6 +102,7 @@ internal class QueryReplaceSession(
         match = found.takeIf { it >= 0 }
         if (found >= 0) {
             editor.caretModel.moveToOffset(found + from.length)
+            editor.scrollingModel.scrollToCaret(ScrollType.MAKE_VISIBLE)
             highlight(found, found + from.length)
             showPrompt()
         } else {

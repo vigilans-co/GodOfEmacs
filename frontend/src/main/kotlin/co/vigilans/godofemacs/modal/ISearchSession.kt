@@ -6,6 +6,7 @@ import co.vigilans.godofemacs.macro.MacroStep
 import co.vigilans.godofemacs.state.EmacsSession
 import co.vigilans.godofemacs.text.TextSearch
 import com.intellij.openapi.editor.Editor
+import com.intellij.openapi.editor.ScrollType
 import com.intellij.openapi.editor.colors.EditorColors
 import com.intellij.openapi.editor.markup.HighlighterLayer
 import com.intellij.openapi.editor.markup.HighlighterTargetArea
@@ -31,7 +32,7 @@ internal class ISearchSession(
     override fun handleKey(event: KeyEvent, meta: MetaKey): ModalResult {
         if (event.id != KeyEvent.KEY_PRESSED) return ModalResult.CONSUMED
         if (KeyEventHelpers.isControl(event, KeyEvent.VK_G)) {
-            editor.caretModel.moveToOffset(origin)
+            moveCaret(origin)
             finish(record = false)
             return ModalResult.CONSUMED
         }
@@ -50,7 +51,7 @@ internal class ISearchSession(
         if (event.keyCode == KeyEvent.VK_BACK_SPACE) {
             if (query.isNotEmpty()) query = query.dropLast(1)
             matchStart = null
-            editor.caretModel.moveToOffset(origin)
+            moveCaret(origin)
             steps = 0
             searchNext(repeat = false)
             return ModalResult.CONSUMED
@@ -72,7 +73,7 @@ internal class ISearchSession(
     private fun searchNext(repeat: Boolean) {
         if (query.isEmpty()) {
             removeHighlight()
-            editor.caretModel.moveToOffset(origin)
+            moveCaret(origin)
             updatePrompt()
             return
         }
@@ -92,7 +93,7 @@ internal class ISearchSession(
         if (found >= 0) {
             matchStart = found
             if (repeat || steps == 0) steps++
-            editor.caretModel.moveToOffset(if (forward) found + query.length else found)
+            moveCaret(if (forward) found + query.length else found)
             highlight(found, found + query.length)
         } else {
             removeHighlight()
@@ -115,6 +116,11 @@ internal class ISearchSession(
     private fun removeHighlight() {
         highlighter?.let(editor.markupModel::removeHighlighter)
         highlighter = null
+    }
+
+    private fun moveCaret(offset: Int) {
+        editor.caretModel.moveToOffset(offset)
+        editor.scrollingModel.scrollToCaret(ScrollType.MAKE_VISIBLE)
     }
 
     private fun updatePrompt(failing: Boolean = false) {
@@ -149,6 +155,7 @@ internal class ISearchSession(
                 from = if (step.forward) found + step.query.length else found - 1
             }
             editor.caretModel.moveToOffset(if (step.forward) found + step.query.length else found)
+            editor.scrollingModel.scrollToCaret(ScrollType.MAKE_VISIBLE)
             return true
         }
     }

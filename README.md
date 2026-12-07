@@ -63,7 +63,7 @@ Client if prompted. When installing from disk, use the same ZIP from `build/dist
 frontend module descriptor ensures it is loaded on the frontend. A Marketplace installation uses
 the plugin's module dependencies to determine where the plugin can run.
 
-The active mark is stored per editor in the frontend and the region is re-applied when the caret or
+The active mark is stored per editor in the frontend and the region are re-applied when the caret or
 selection changes, so it remains visible after remote caret updates. Editing, clicking in the editor,
 `Ctrl+G`, copying or cutting the region, and starting query-replace deactivate the mark.
 Navigation uses selection-aware IDE actions while the mark is active, so arrow and Emacs motion keys

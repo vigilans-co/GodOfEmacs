@@ -4,6 +4,7 @@ import co.vigilans.godofemacs.input.MetaKey
 import co.vigilans.godofemacs.macro.Decision
 import co.vigilans.godofemacs.macro.MacroStep
 import co.vigilans.godofemacs.state.EmacsSession
+import com.intellij.testFramework.EditorTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import java.awt.event.KeyEvent
 
@@ -21,6 +22,27 @@ class ModalSessionPlatformTest : BasePlatformTestCase() {
         search.finish()
         assertEquals("target", session.lastSearch)
         session.modal = null
+    }
+
+    fun testISearchScrollsToOffscreenMatch() {
+        myFixture.configureByText("search-offscreen.txt", longText())
+        val editor = myFixture.editor
+        EditorTestUtil.setEditorVisibleSize(editor, 80, 20)
+        val search = ISearchSession(EmacsSession.getInstance(), editor)
+        "target".forEach { char -> search.handleKey(keyEvent(char), MetaKey.DEFAULT) }
+
+        assertTrue(editor.scrollingModel.visibleArea.contains(editor.visualPositionToXY(editor.caretModel.visualPosition)))
+        search.finish()
+    }
+
+    fun testQueryReplaceScrollsToOffscreenMatch() {
+        myFixture.configureByText("replace-offscreen.txt", longText())
+        val editor = myFixture.editor
+        EditorTestUtil.setEditorVisibleSize(editor, 80, 20)
+        val replace = QueryReplaceSession(EmacsSession.getInstance(), editor, "target", "changed", 0)
+
+        assertTrue(editor.scrollingModel.visibleArea.contains(editor.visualPositionToXY(editor.caretModel.visualPosition)))
+        replace.finish()
     }
 
     fun testQueryReplaceReplacesAndRecordsDecision() {
@@ -45,4 +67,7 @@ class ModalSessionPlatformTest : BasePlatformTestCase() {
         KeyEvent.getExtendedKeyCodeForChar(char.code),
         char,
     )
+
+    private fun longText(target: String = "target", targetLine: Int = 480): String =
+        (0..500).joinToString("\n") { line -> if (line == targetLine) target else "line $line" }
 }
